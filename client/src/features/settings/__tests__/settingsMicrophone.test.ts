@@ -1,10 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { microphoneOpened, startCapture, stopCapture } from '@/services/audio'
+import { appendDebugLog } from '@/services/bridge'
 import { getSetting, setSetting } from '@/services/store'
 import { createSettingsMicrophone, mountSettingsMicrophone, type SettingsMicrophone } from '../settingsMicrophone'
 import { buildMicOptions } from '../utils'
 
 vi.mock('@/services/store', () => ({ getSetting: vi.fn(), setSetting: vi.fn() }))
+vi.mock('@/services/bridge', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/services/bridge')>(),
+  appendDebugLog: vi.fn(),
+}))
 
 const blank = { kind: 'audioinput', deviceId: '', groupId: '', label: '' }
 const named = { ...blank, deviceId: 'live', label: 'Local mic' }
@@ -48,6 +53,7 @@ const disposals: (() => void)[] = []
 
 beforeEach(() => {
   vi.useFakeTimers()
+  vi.mocked(appendDebugLog).mockClear()
   vi.mocked(getSetting).mockReset().mockResolvedValue('')
   vi.mocked(setSetting).mockReset().mockResolvedValue(undefined)
   stopFirst = vi.fn()
@@ -394,6 +400,10 @@ describe('settings microphone page binding', () => {
       await startCapture(undefined, vi.fn())
       expect(mic.onDevices).toHaveBeenLastCalledWith([named])
       expect(getUserMedia).toHaveBeenCalledOnce()
+      expect(appendDebugLog).toHaveBeenCalledWith(expect.objectContaining({
+        source: 'audio',
+        message: 'Microphone capture started',
+      }))
     } finally {
       await stopCapture()
     }

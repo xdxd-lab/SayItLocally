@@ -3137,9 +3137,10 @@ mod tests {
     fn legacy_history_conversion_survives_restore_and_reexport() {
         let (storage, dir) = temp_storage("import_history_conversion");
         let legacy_text = "\u{8f6f}\u{4ef6}";
+        let legacy_final = "U\u{76d8}😀";
         let unchanged = json!({ "id": "unchanged", "asrText": "English", "llmText": "" });
         let data = json!({ "kind": "full", "formatVersion": 1, "history": [
-            { "id": "r1", "timestamp": 1, "asrText": legacy_text, "llmText": legacy_text,
+            { "id": "r1", "timestamp": 1, "asrText": legacy_text, "llmText": legacy_final, "charCount": 4,
               "audioFilePath": "recording.wav", "appName": legacy_text, "asrCorrectedText": legacy_text },
             unchanged,
         ]});
@@ -3148,7 +3149,8 @@ mod tests {
         assert_eq!(first[0]["id"], "r1");
         assert_eq!(first[0]["timestamp"], 1);
         assert_eq!(first[0]["asrText"], "軟體");
-        assert_eq!(first[0]["llmText"], "軟體");
+        assert_eq!(first[0]["llmText"], "隨身碟😀");
+        assert_eq!(first[0]["charCount"], 5);
         assert_eq!(first[0]["appName"], legacy_text);
         assert_eq!(first[0]["asrCorrectedText"], legacy_text);
         assert_eq!(first[0]["audioFilePath"].as_str(), dir.join("recording.wav").to_str());
@@ -3168,6 +3170,7 @@ mod tests {
         let mut exported = build_full_value(&storage, BackupScope { include_history: true, include_audio: false }).unwrap();
         assert_eq!(exported["historyTextVersion"], 1);
         assert_eq!(&exported["history"][0]["historyTextConversion"], note);
+        assert_eq!(exported["history"][0]["charCount"], 5);
         assert_eq!(exported["history"][0]["audioFilePath"], "recording.wav");
         exported["history"][1]["asrText"] = json!("里長");
         apply_test_restore(&storage, &exported, &dir, false).unwrap();

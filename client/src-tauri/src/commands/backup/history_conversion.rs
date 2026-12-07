@@ -1,4 +1,4 @@
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
 pub(super) const VERSION_KEY: &str = "historyTextVersion";
@@ -19,6 +19,27 @@ fn valid_note(note: &Value) -> bool {
             [first, second] => first.as_str() == Some(FIELDS[0]) && second.as_str() == Some(FIELDS[1]),
             _ => false,
         }
+}
+
+fn selected_text(record: &Map<String, Value>) -> &str {
+    // 歷史寫入器將處理後的正文存於 llmText；舊紀錄可回退到 asrText。
+    // 標記為空的紀錄可能仍保有原始辨識文字，但計數不使用它。
+    if record.get("isEmpty").and_then(Value::as_bool) == Some(true) {
+        return "";
+    }
+    record.get("llmText").and_then(Value::as_str).filter(|text| !text.is_empty())
+        .or_else(|| record.get("asrText").and_then(Value::as_str))
+        .unwrap_or_default()
+}
+
+fn history_char_count(text: &str) -> usize {
+    // 對齊 HistoryWriter 的 trim() 判定與 JavaScript String.length。
+    let blank = text.trim_matches(|ch| matches!(
+        ch,
+        '\u{0009}'..='\u{000d}' | ' ' | '\u{00a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}'
+            | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}'
+    )).is_empty();
+    if blank { 0 } else { text.encode_utf16().count() }
 }
 
 /// 在 SQLite 寫入前處理備份的副本，回傳新加註的資料列位置。
@@ -45,6 +66,7 @@ pub(super) fn prepare(
         if !legacy {
             continue;
         }
+        let original_text = selected_text(record).to_owned();
         let mut fields = Vec::new();
         for field in FIELDS {
             let Some(text) = record.get(field).and_then(Value::as_str) else { continue };
@@ -55,6 +77,10 @@ pub(super) fn prepare(
             }
         }
         if !fields.is_empty() {
+            let converted_text = selected_text(record);
+            if original_text != converted_text {
+                record.insert("charCount".to_owned(), json!(history_char_count(converted_text)));
+            }
             record.insert(NOTE.to_owned(), json!({ "convertedAt": converted_at, "reason": REASON, "fields": fields }));
             changed.push(index);
         }
@@ -128,5 +154,30 @@ mod tests {
 
         modern[0][NOTE] = json!({ "convertedAt": FIRST, "reason": REASON, "fields": ["audioFilePath"] });
         assert_eq!(prepare(&mut modern, Some(&json!(VERSION)), FIRST, |_| unreachable!()), Err("BACKUP_HISTORY_CONVERSION_METADATA"));
+    }
+
+    #[test]
+    fn conversion_recounts_only_changed_selected_text_in_utf16() {
+        let mut records = [
+            json!({ "asrText": "長", "llmText": "長", "charCount": 1 }),
+            json!({ "asrText": "長", "llmText": "英文", "charCount": 7 }),
+            json!({ "asrText": "長", "llmText": "", "charCount": 1 }),
+            json!({ "asrText": "長", "isEmpty": true, "llmText": "", "charCount": 0 }),
+            json!({ "asrText": "長", "llmText": "  ", "isEmpty": true, "charCount": 0 }),
+            json!({ "asrText": "長", "llmText": "補", "charCount": 1 }),
+            json!({ "asrText": "長", "llmText": "　", "charCount": 1 }),
+            json!({ "asrText": "字😀", "llmText": "長", "charCount": 1 }),
+        ];
+        let convert = |text: &str| Ok(match text {
+            "長" => "字😀",
+            "補" => "",
+            "　" => "\u{feff}",
+            _ => text,
+        }.to_owned());
+        assert_eq!(prepare(&mut records, None, FIRST, convert).unwrap(), [0, 1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(records.each_ref().map(|record| record["charCount"].as_u64().unwrap()), [3, 7, 3, 0, 0, 3, 0, 3]);
+        assert_eq!(records[1][NOTE]["fields"], json!(["asrText"]));
+        assert_eq!(records[3]["isEmpty"], true);
+        assert_eq!(records[5][NOTE]["fields"], json!(["asrText", "llmText"]));
     }
 }

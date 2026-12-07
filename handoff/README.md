@@ -93,3 +93,5 @@
 - L-103：本輪唯讀 GitHub API 查詢為 7 筆 open alerts（high 1、medium 6），npm 5（React Router 4、minimatch 1）、Rust 2（cookie 1、glib 1），`server/` 0；安全紀錄附原始序號。
 - L-104／SC-75：模型下載起點及每個轉址限定 HTTPS、白名單網域與標準 443 連接埠；大小及 SHA-256 驗證未變。離線測試結果見安全掃描紀錄。尚未連網驗證實際 CDN，也未建置或執行 App；一般 CDN 相容性須待擁有者實機以 LuLu 核對。
 - L-109／L-111／SC-76：以 `38dca914` 覆核 25 項圖片，包含 3 項 SVG 渲染、ICNS 10 個影格與 ICO 8 個影格。四張 README 截圖的圖說已標示為上游舊畫面，並說明本 fork 的即時字幕與 AI 整理預設關閉。App 介面與打包資源仍待實機驗證。
+- L-103／SC-77：7 筆警示均已比對鎖定版本與實際路徑，仍待升級。優先處理 #81 的 React Router 路由比對。Cookie 0.18.3 可沿用上游版號約束，須先補齊離線快取；minimatch 及 glib 須確認上游支援。逐筆限制與替代措施見 [安全掃描紀錄](../security/scan-log.md#sc-77-逐筆核對相依套件警示l-103)。
+- L-106／SC-78：舊備份匯入轉換若改變所選正文，在同筆依錄音歷史寫入器的 UTF-16 與空白判定規則更新字數。ZIP／WebDAV 的 App 操作仍待實機驗證。
