@@ -343,7 +343,7 @@ fn reuse_verified_download(
     Ok(false)
 }
 
-// [自訂] REV9：下載暫存與中斷後的權重都不得指向其它檔案。
+// [自訂] 下載暫存與中斷後的權重都不得指向其它檔案。
 fn artifact_has_multiple_links(_metadata: &std::fs::Metadata) -> bool {
     #[cfg(unix)]
     {
@@ -925,7 +925,7 @@ fn parallel_chunk_path(temp_path: &Path, index: usize) -> PathBuf {
 fn persist_parallel_state(path: &Path, state: &ParallelDownloadState) -> Result<(), String> {
     let bytes = serde_json::to_vec(state)
         .map_err(|error| download_error("download_failed", format!("Failed to serialize download state: {}", error)))?;
-    // [自訂] REV9：先寫另一份。磁碟滿時，舊的組裝進度仍可用於截短與重試。
+    // [自訂] 先寫另一份。磁碟滿時，舊的組裝進度仍可用於截短與重試。
     let staged = sibling_path(path, &format!(".{}.tmp", uuid::Uuid::new_v4()));
     let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&staged)
         .map_err(|error| download_io_error("Failed to stage parallel download state", error))?;
@@ -1196,7 +1196,7 @@ fn assemble_parallel_chunks(
     Ok(())
 }
 
-// [自訂] REV10：讀不到來源分片就重置下載；寫入組裝檔失敗則保留續傳資料。
+// [自訂] 讀不到來源分片就重置下載；寫入組裝檔失敗則保留續傳資料。
 fn copy_completed_chunk(
     source: &mut impl std::io::Read,
     assembled: &mut impl Write,

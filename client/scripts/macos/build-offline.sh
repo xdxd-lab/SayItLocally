@@ -11,7 +11,7 @@
 #   - Xcode／CLT、SDK、CMake：只檢查是否可用，缺少就停下，不觸發系統補裝（L-91）
 #   - Apple 公證：清除所有 APPLE_* 變數，只用 ad hoc 簽章（L-92）
 # 這個腳本只降低連網的機會，不保證零外連；第一次執行請同時用 LuLu 封鎖外連，
-# 並對照 security/build-offline.md 的主機清單（REV2 覆核意見）。
+# 並對照 security/build-offline.md 的主機清單。
 #
 # 用法（在 client/ 目錄）：scripts/macos/build-offline.sh [--install] [--bundles <app,dmg>] [--debug] [--verbose]
 #   --install  先用本機快取安裝 node_modules（npm ci）
@@ -133,7 +133,7 @@ if [[ ! -x "$ESBUILD_BIN" ]]; then
 fi
 
 # 不執行 esbuild 的 postinstall（那只是用原生 binary 取代 JS 啟動檔的加速步驟）。
-# 原本用 ESBUILD_BINARY_PATH 重跑會把絕對路徑寫進 node_modules，搬目錄後就失效（REV3）。
+# 原本用 ESBUILD_BINARY_PATH 重跑會把絕對路徑寫進 node_modules，搬目錄後就失效。
 
 # 直接呼叫專案內的 Tauri CLI，不經 npx（npx 可能改用全域或快取的 CLI）
 TAURI_BIN="node_modules/.bin/tauri"

@@ -266,7 +266,7 @@ impl Storage {
         }
     }
 
-    // [自訂] REV9：只有不存在的設定才能套用預設，讀取錯誤或型別損壞一律跳過清理。
+    // [自訂] 只有不存在的設定才能套用預設，讀取錯誤或型別損壞一律跳過清理。
     pub(crate) fn retention_days(&self, key: &str, default: i64) -> Result<i64, String> {
         let db = self.conn();
         let raw: Option<String> = db.query_row(
@@ -515,7 +515,7 @@ impl Storage {
         db.commit()
     }
 
-    // [自訂] REV9：統計及清除直接使用資料表，SQL 錯誤不折疊為空資料。
+    // [自訂] 統計及清除直接使用資料表，SQL 錯誤不折疊為空資料。
     pub(crate) fn retained_history_count(&self) -> SqlResult<usize> {
         Self::count_retained_history_on(&self.conn())
     }
@@ -1161,7 +1161,7 @@ impl Storage {
 // 範圍：`cloudAi.*`、`cloudAsr.*`、`webdav.*` 中欄位名為 apiKey／consoleKey／otherKey／accessToken／password 者，
 // 以及 `cloudAi.profiles`、`cloudAsr.profiles` 等設定值裡同名的巢狀欄位。
 
-// [自訂] SCAN1-1（L-71）：補上 `otherKey`（豆包另一代的金鑰，存在 cloudAsr.profiles[] 裡）與 `accessToken`。
+// [自訂] L-71：補上 `otherKey`（豆包另一代的金鑰，存在 cloudAsr.profiles[] 裡）與 `accessToken`。
 const SECRET_FIELD_NAMES: &[&str] = &["apiKey", "consoleKey", "otherKey", "accessToken", "password"];
 
 fn is_secret_scope(key: &str) -> bool {
@@ -1216,7 +1216,7 @@ impl Storage {
         };
         let mut changed = 0;
         for (key, value_json) in rows {
-            // REV1：值不是合法 JSON 時，金鑰欄位直接改成空字串；其他無法解析的值只計數、記錄 key 名，不記內容。
+            // 值不是合法 JSON 時，金鑰欄位直接改成空字串；其他無法解析的值只計數、記錄 key 名，不記內容。
             let Ok(value) = serde_json::from_str::<Value>(&value_json) else {
                 if is_secret_setting_key(&key) {
                     db.execute(
@@ -1382,7 +1382,7 @@ mod secret_tests {
         assert_eq!(storage.get("cloudAsr.apiKey", None), json!(""));
         assert_eq!(storage.purge_stored_secrets().unwrap(), 0);
 
-        // SCAN1-1（L-71）：cloudAsr.profiles[] 裡的 otherKey 也要清掉（寫入與舊資料兩種情況）
+        // L-71：cloudAsr.profiles[] 裡的 otherKey 也要清掉（寫入與舊資料兩種情況）
         storage
             .set(
                 "cloudAsr.profiles",
@@ -1406,7 +1406,7 @@ mod secret_tests {
         assert_eq!(asr[0]["accessToken"], json!(""));
         assert_eq!(asr[0]["id"], json!("a1"));
 
-        // REV1：金鑰欄位的值不是合法 JSON 時，也要清掉
+        // 金鑰欄位的值不是合法 JSON 時，也要清掉
         storage
             .conn()
             .execute("UPDATE app_settings SET value_json = 'not-json' WHERE key = 'cloudAi.apiKey'", [])

@@ -234,7 +234,7 @@ pub async fn delete_audio_file(file_path: String) -> Result<(), String> {
     }).await.map_err(|e| e.to_string())?
 }
 
-// [自訂] REV9：不排入寫者佇列，備份讀鎖持有期間仍允許新的讀取。
+// [自訂] 不排入寫者佇列，備份讀鎖持有期間仍允許新的讀取。
 fn wait_for_recording_deletion(lock: &RwLock<()>) -> RwLockWriteGuard<'_, ()> {
     loop {
         match lock.try_write() {

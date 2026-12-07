@@ -255,7 +255,7 @@ export function appendDebugLog(payload: unknown) {
 
 // ─── Store ───
 
-// [自訂] REV9：同一 WebView 未 await 的設定呼叫也依送出順序進入原生佇列。
+// [自訂] 同一 WebView 未 await 的設定呼叫也依送出順序進入原生佇列。
 const pendingSettings = new Map<string, Promise<void>>()
 
 function queueSetting<T>(key: string, invokeSetting: () => Promise<T>): Promise<T> {

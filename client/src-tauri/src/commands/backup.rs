@@ -62,10 +62,10 @@ const MACHINE_LOCAL_KEYS: &[&str] = &[
     "autoLaunch*",
     "localAsr.downloadSource",
     "localAsr.modelsDir",
-    // [自訂] SCAN1-4（L-74）：麥克風裝置名稱與裝置 ID 只留在本機（名稱可能含姓名），不匯出也不匯入。
+    // [自訂] L-74：麥克風裝置名稱與裝置 ID 只留在本機（名稱可能含姓名），不匯出也不匯入。
     "micLastGoodDevice",
     "selectedMic",
-    // [自訂] SCAN1-11（L-81）：「貼上後還原剪貼簿」屬隱私開關，匯入／還原不可把它關掉。
+    // [自訂] L-81：「貼上後還原剪貼簿」屬隱私開關，匯入／還原不可把它關掉。
     "protectClipboard",
 ];
 /// 「配置」檔不匯出/匯入的 app_settings key：本機專屬的那些，加上使用統計（屬於使用資料，不屬於配置）。
@@ -98,10 +98,10 @@ const CONFIG_EXCLUDE: &[&str] = &[
     "autoLaunch*",
     "localAsr.downloadSource",
     "localAsr.modelsDir",
-    // [自訂] SCAN1-4（L-74）：麥克風裝置名稱與裝置 ID 只留在本機（名稱可能含姓名），不匯出也不匯入。
+    // [自訂] L-74：麥克風裝置名稱與裝置 ID 只留在本機（名稱可能含姓名），不匯出也不匯入。
     "micLastGoodDevice",
     "selectedMic",
-    // [自訂] SCAN1-11（L-81）：「貼上後還原剪貼簿」屬隱私開關，匯入／還原不可把它關掉。
+    // [自訂] L-81：「貼上後還原剪貼簿」屬隱私開關，匯入／還原不可把它關掉。
     "protectClipboard",
 ];
 
@@ -1755,7 +1755,7 @@ fn apply_config_import(
 
 #[tauri::command]
 pub async fn import_full(in_path: String, app: AppHandle) -> Result<(), String> {
-    // [自訂] REV9：錄音檔鎖及匯入 I/O 都在阻塞工作執行緒。
+    // [自訂] 錄音檔鎖及匯入 I/O 都在阻塞工作執行緒。
     tokio::task::spawn_blocking(move || apply_full_backup(app.state::<Storage>().inner(), &in_path))
         .await.map_err(|e| e.to_string())?
 }

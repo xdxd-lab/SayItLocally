@@ -859,7 +859,7 @@ mod tests {
         assert!(forced_thinking_error(ZHIPU_5_3_FORCED));
     }
 
-    /// [自訂] F14 PR-C：「始終思考」與「最終答案」的簡體原文與正體寫法都要認得。
+    /// [自訂] 「始終思考」與「最終答案」的簡體原文與正體寫法都要認得。
     #[test]
     fn simplified_and_traditional_markers_are_both_recognized() {
         assert!(forced_thinking_error("\u{59cb}\u{7ec8}\u{601d}\u{8003}")); // 始終思考

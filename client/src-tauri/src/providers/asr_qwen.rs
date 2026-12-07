@@ -319,7 +319,7 @@ pub async fn test_connection(config: &AsrProviderConfig) -> TestResult {
 mod tests {
     use super::strip_hotword_echo;
 
-    /// [自訂] F14 PR-C：連接詞的簡體（跳脫）與正體寫法都要扣掉，整串熱詞回顯才認得出來。
+    /// [自訂] 連接詞的簡體（跳脫）與正體寫法都要扣掉，整串熱詞回顯才認得出來。
     #[test]
     fn hotword_echo_with_simplified_or_traditional_connectors_is_dropped() {
         let words = ["Typeless", "SayIt", "Ollama"];

@@ -169,7 +169,7 @@ export class HistoryWriter {
   }
 
   async discard(artifact: { recordId: string; audioFilePath?: string }) {
-    // [自訂] REV9：先移除歷史，錄音等備份釋放後再刪，讓聽寫收尾繼續。
+    // [自訂] 先移除歷史，錄音等備份釋放後再刪，讓聽寫收尾繼續。
     try {
       await deleteHistory(artifact.recordId)
       void bridge.emit('history-updated')

@@ -16,7 +16,7 @@ pub mod webdav;
 pub mod window;
 pub mod update_notification;
 
-// [自訂] REV9：測試程序一律將 App 資料導向獨立暫存位置。
+// [自訂] 測試程序一律將 App 資料導向獨立暫存位置。
 pub(crate) fn app_data_dir() -> std::path::PathBuf {
     #[cfg(test)]
     {

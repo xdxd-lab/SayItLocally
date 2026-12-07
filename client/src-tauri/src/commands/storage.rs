@@ -10,7 +10,7 @@ pub(super) fn lock_history_retention() -> MutexGuard<'static, ()> {
     HISTORY_RETENTION.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-// [自訂] REV9：在 IPC 接收時排入 FIFO，讀寫均在同一背景工作執行緒。
+// [自訂] 在 IPC 接收時排入 FIFO，讀寫均在同一背景工作執行緒。
 type SettingJob = Box<dyn FnOnce() + Send>;
 
 fn settings_queue() -> std::sync::mpsc::Sender<SettingJob> {
@@ -24,7 +24,7 @@ fn settings_queue() -> std::sync::mpsc::Sender<SettingJob> {
     sender
 }
 
-// [自訂] REV10：工作出錯時也要送回拒絕，讓同一 key 的下一個請求繼續。
+// [自訂] 工作出錯時也要送回拒絕，讓同一 key 的下一個請求繼續。
 fn setting_job(
     run: impl FnOnce() -> Result<Value, String> + Send + 'static,
     respond: impl FnOnce(Result<Value, String>) + Send + 'static,
@@ -167,7 +167,7 @@ pub async fn history_clear_retained(
     }).await.map_err(|e| e.to_string())?
 }
 
-// [自訂] REV9：錄音刪除失敗時保留歷史列，所有 SQL 變更在同一交易中提交。
+// [自訂] 錄音刪除失敗時保留歷史列，所有 SQL 變更在同一交易中提交。
 fn clear_confirmed_history(
     storage: &Storage,
     history_count: usize,

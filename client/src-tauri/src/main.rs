@@ -86,7 +86,7 @@ fn notify_storage_recovery(recovery: storage::StorageRecovery) {
         storage::StorageRecovery::InMemory => "database unavailable; using in-memory storage",
     };
     commands::system::write_log_line(&format!("[storage] {summary}"));
-    // [自訂] SCAN1-2（L-72）：提示改成「副本只在本機、可能含舊資料與密鑰、請自行刪除」，不再請使用者把檔案交給開發者。
+    // [自訂] L-72：提示改成「副本只在本機、可能含舊資料與密鑰、請自行刪除」，不再請使用者把檔案交給開發者。
     let zh = matches!(locale::system_ui_lang(), locale::Lang::ZhTw);
     let text = match &recovery {
         storage::StorageRecovery::MovedAside { backup, orphaned } => {
@@ -542,7 +542,7 @@ fn main() {
         notify_storage_recovery(recovery);
     }
     // [自訂] #20／L-70：清除資料庫裡既有的金鑰與密碼（本 fork 不保存）。
-    // SCAN1-1：清除失敗時留下紀錄（只記錯誤，不記任何值），不再默默忽略。
+    // 清除失敗時留下紀錄（只記錯誤，不記任何值），不再默默忽略。
     match storage.purge_stored_secrets() {
         Ok(0) => {}
         Ok(n) => log::info!("[storage] cleared stored secrets in {} setting(s)", n),

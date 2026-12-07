@@ -13,7 +13,7 @@ use std::os::windows::process::CommandExt;
 static LOG_FILE: Mutex<Option<std::fs::File>> = Mutex::new(None);
 
 const MAX_LOG_SIZE: u64 = 5 * 1024 * 1024;
-// [自訂] REV9：總量上限包含目前及舊版日誌。一般用量仍依設定天數保留。
+// [自訂] 總量上限包含目前及舊版日誌。一般用量仍依設定天數保留。
 const MAX_TOTAL_LOG_SIZE: u64 = 512 * 1024 * 1024;
 const CURRENT_LOG: &str = "sayit.log";
 
@@ -38,7 +38,7 @@ fn rotation_id(name: &str) -> Option<(Option<chrono::NaiveDate>, u32)> {
         .then_some((Some(day), sequence))
 }
 
-// [自訂] REV9：清理、預覽、匯出及檢視採同一個名單，依新到舊排序。
+// [自訂] 清理、預覽、匯出及檢視採同一個名單，依新到舊排序。
 pub(super) fn rotated_logs(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut logs: Vec<_> = entries.flatten().filter_map(|entry| {
@@ -198,7 +198,7 @@ fn trim_logs(dir: &Path, file: &mut Option<std::fs::File>, cutoff: chrono::DateT
     for path in log_paths(dir) {
         let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
         if let Some((Some(day), _)) = rotation_id(name) {
-            // [自訂] REV9：比截止日新的封存整檔保留，只需逐行檢查邊界日。
+            // [自訂] 比截止日新的封存整檔保留，只需逐行檢查邊界日。
             if day > cutoff_day {
                 continue;
             }

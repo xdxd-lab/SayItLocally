@@ -53,7 +53,7 @@
 - 雲端：手動觸發 `cloud-smoke.yml`（`runner=macos-15-intel`；可選 `zh_matrix`、`breeze`）。arm64 runner 常排不到。雲端是 Intel CPU，不能代替 macOS Metal 的 `.app` 驗證。
 - 工具鏈：Rust 固定 1.100.0（`rust-toolchain.toml`）；Node 26；CMake 4.5。
 
-## 8. 轉換套件與模型交叉測試（雲端，PR-G 版本）
+## 8. 轉換套件與模型交叉測試（雲端，SC-67）
 | 後端 | 作者／授權 | 26 個文字樣本不符數 |
 |---|---|---|
 | 不轉換 | — | 17 |
