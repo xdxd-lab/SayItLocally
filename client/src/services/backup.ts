@@ -43,6 +43,10 @@ export function describeBackupTransferError(error: unknown): string {
       return t('backup.volatileStorage')
     case 'BACKUP_RESTORE_DB':
       return t('backup.restoreDatabase')
+    case 'BACKUP_HISTORY_CONVERSION':
+      return t('backup.historyConversionFailed')
+    case 'BACKUP_HISTORY_CONVERSION_METADATA':
+      return t('backup.historyConversionMetadataInvalid')
     case 'BACKUP_NOTHING_SELECTED':
       return t('configTransfer.nothingSelected')
     default:

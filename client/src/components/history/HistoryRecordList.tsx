@@ -384,6 +384,17 @@ function HistoryItem({
                     <span className="whitespace-pre-line">{highlightText(record.asrText, highlight)}</span>
                   </div>
                 )}
+                {record.historyTextConversion && (
+                  <div className="col-span-2 text-muted-foreground">
+                    <span>{t('record.historyTextConversion')}</span>
+                    {' · '}
+                    <time dateTime={record.historyTextConversion.convertedAt}>{record.historyTextConversion.convertedAt}</time>
+                    {' · '}
+                    {record.historyTextConversion.fields.map((field) => t(
+                      field === 'asrText' ? 'record.historyTextConversionAsr' : 'record.historyTextConversionPolished',
+                    )).join(' / ')}
+                  </div>
+                )}
                 <div className="col-span-2 flex flex-wrap items-center gap-2 text-muted-foreground">
                   {record.workMode && (
                     <>

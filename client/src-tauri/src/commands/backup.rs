@@ -14,10 +14,13 @@ use std::collections::HashSet;
 use std::fs;
 use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::storage::Storage;
+
+mod history_conversion;
 
 /// 備份檔案格式版本。匯入時若備份版本高於此值則拒絕。
 const FORMAT_VERSION: i64 = 1;
@@ -372,6 +375,7 @@ fn build_full_value(storage: &Storage, scope: BackupScope) -> Result<Value, Stri
         });
 
         if scope.include_history {
+            payload[history_conversion::VERSION_KEY] = json!(history_conversion::VERSION);
             for key in ["history", "manualCorrections", "feedbackQueue"] {
                 // [自訂] SC-55／SC-56：本機目錄在寫出前由 scrub_export_document 去除；資料庫內的原值不變。
                 payload[key] = snapshot.collection(key)?;
@@ -1844,14 +1848,28 @@ fn apply_full_restore(
     adir: &Path,
     install_recordings: impl FnOnce() -> Result<(), String>,
 ) -> Result<(), String> {
+    // 序列化完整還原，使重匯比對與提交之間不會插入另一份還原。
+    static RESTORE: Mutex<()> = Mutex::new(());
+    let _restore = RESTORE.lock().map_err(|_| "BACKUP_RESTORE_DB|lock")?;
     let empty_settings = Map::new();
     let settings = data.get("appSettings").and_then(Value::as_object).unwrap_or(&empty_settings);
     let converted_settings = taiwanize_replacement_rules(settings);
     let settings = converted_settings.as_ref().unwrap_or(settings);
     let array = |key| data.get(key).and_then(Value::as_array).map(Vec::as_slice);
-    let rewritten_history = array("history").map(|history| {
+    let mut rewritten_history = array("history").map(|history| {
         history.iter().map(|record| rewrite_audio_path(record, adir)).collect::<Vec<_>>()
     });
+    if let Some(history) = rewritten_history.as_mut() {
+        let converted_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        let changed = history_conversion::prepare(history, data.get(history_conversion::VERSION_KEY), &converted_at,
+            |text| crate::zh_output::try_to_taiwan(text, "auto"))?;
+        if !changed.is_empty() {
+            let previous = storage.with_backup_snapshot(|snapshot| snapshot.collection("history"))?;
+            if let Some(previous) = previous.as_array() {
+                history_conversion::keep_first_notes(history, &changed, previous);
+            }
+        }
+    }
     let collections = [
         ("promptPresets", array("promptPresets")),
         ("appPromptRules", array("appPromptRules")),
@@ -3112,6 +3130,62 @@ mod tests {
         // 沒有需要轉的內容時沿用原設定。
         let plain = json!({ "textReplacements": [{ "from": "a", "to": "b" }] });
         assert!(taiwanize_replacement_rules(plain.as_object().unwrap()).is_none());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn legacy_history_conversion_survives_restore_and_reexport() {
+        let (storage, dir) = temp_storage("import_history_conversion");
+        let legacy_text = "\u{8f6f}\u{4ef6}";
+        let unchanged = json!({ "id": "unchanged", "asrText": "English", "llmText": "" });
+        let data = json!({ "kind": "full", "formatVersion": 1, "history": [
+            { "id": "r1", "timestamp": 1, "asrText": legacy_text, "llmText": legacy_text,
+              "audioFilePath": "recording.wav", "appName": legacy_text, "asrCorrectedText": legacy_text },
+            unchanged,
+        ]});
+        apply_test_restore(&storage, &data, &dir, false).unwrap();
+        let first = storage.get("history", None);
+        assert_eq!(first[0]["id"], "r1");
+        assert_eq!(first[0]["timestamp"], 1);
+        assert_eq!(first[0]["asrText"], "軟體");
+        assert_eq!(first[0]["llmText"], "軟體");
+        assert_eq!(first[0]["appName"], legacy_text);
+        assert_eq!(first[0]["asrCorrectedText"], legacy_text);
+        assert_eq!(first[0]["audioFilePath"].as_str(), dir.join("recording.wav").to_str());
+        let note = &first[0]["historyTextConversion"];
+        assert_eq!(note["reason"], "舊歷史匯入轉為台灣正體");
+        assert_eq!(note["fields"], json!(["asrText", "llmText"]));
+        let time = note["convertedAt"].as_str().unwrap();
+        assert!(time.ends_with('Z'));
+        assert!(chrono::DateTime::parse_from_rfc3339(time).is_ok());
+        assert_eq!(first[1], unchanged);
+
+        apply_test_restore(&storage, &data, &dir, false).unwrap();
+        assert_eq!(storage.get("history", None), first);
+        apply_test_restore(&storage, &json!({ "kind": "full", "formatVersion": 1 }), &dir, false).unwrap();
+        assert_eq!(storage.get("history", None), first);
+
+        let mut exported = build_full_value(&storage, BackupScope { include_history: true, include_audio: false }).unwrap();
+        assert_eq!(exported["historyTextVersion"], 1);
+        assert_eq!(&exported["history"][0]["historyTextConversion"], note);
+        assert_eq!(exported["history"][0]["audioFilePath"], "recording.wav");
+        exported["history"][1]["asrText"] = json!("里長");
+        apply_test_restore(&storage, &exported, &dir, false).unwrap();
+        assert_eq!(storage.get("history", None)[0], first[0]);
+        assert_eq!(storage.get("history", None)[1]["asrText"], "里長");
+        assert!(storage.get("history", None)[1].get("historyTextConversion").is_none());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn invalid_history_conversion_metadata_aborts_before_restore_writes() {
+        let (storage, dir) = temp_storage("invalid_history_conversion");
+        let mut data = seed_full_restore(&storage);
+        data["history"][0]["historyTextConversion"] = json!({ "fields": ["audioFilePath"] });
+        let audio = dir.join("audio");
+        assert_eq!(apply_test_restore(&storage, &data, &audio, true), Err("BACKUP_HISTORY_CONVERSION_METADATA".into()));
+        assert_original_restore_data(&storage);
+        assert!(!audio.exists());
         fs::remove_dir_all(dir).unwrap();
     }
 

@@ -73,6 +73,10 @@ export function historyToCsv(records: HistoryRecord[]) {
     'promptSummary',
     'styleSummary',
   ]
+  const includeConversion = records.some((record) => record.historyTextConversion)
+  if (includeConversion) {
+    headers.push('historyTextConvertedAt', 'historyTextConversionReason', 'historyTextConversionFields')
+  }
 
   const lines = records.map((record) => [
     record.id,
@@ -86,6 +90,11 @@ export function historyToCsv(records: HistoryRecord[]) {
     record.promptPresetName || '',
     record.promptSummary || '',
     record.styleSummary || '',
+    ...(includeConversion ? [
+      record.historyTextConversion?.convertedAt,
+      record.historyTextConversion?.reason,
+      record.historyTextConversion?.fields.join(' '),
+    ] : []),
   ].map(escapeCsv).join(','))
 
   return [headers.join(','), ...lines].join('\n')

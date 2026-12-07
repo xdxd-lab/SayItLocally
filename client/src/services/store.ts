@@ -51,6 +51,11 @@ export interface HistoryRecord {
   styleSummary?: string
   autoAppliedHotwords?: string[]
   manualEditedAt?: number
+  historyTextConversion?: {
+    convertedAt: string
+    reason: string
+    fields: Array<'asrText' | 'llmText'>
+  }
   /**
    * 已提交的 ASR 糾錯編號（見 services/asrCorrection.ts）。有值即代表這條提交過，
    * 入口顯示成「已提交」而不是再讓使用者提交一遍。
