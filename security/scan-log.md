@@ -579,3 +579,9 @@
 - 下載起點必須為 HTTPS，且只接受 `huggingface.co`、`cdn-lfs.huggingface.co`、`cdn-lfs-<單一標籤後綴>.huggingface.co`、`cdn-lfs.hf.co`，以及明列的 `cas-bridge.xethub.hf.co`、`transfer.xethub.hf.co`。禁止 URL 使用者資訊、非標準 HTTPS 連接埠、未知主機及非 HTTPS scheme。
 - reqwest 轉址政策在每一跳套用相同的協定、主機與連接埠判定，保留預設十次轉址上限。探測、續傳、平行分片和單流共用同一受限 client。既有大小及 SHA-256 驗證未變。
 - 離線 Rust 下載器測試 43 通過、0 失敗；編譯產生 228 則警告（未與基線比較）。測試涵蓋允許主機、未知與相似主機、HTTP 降級、userinfo、異常連接埠、無效 URL、起點拒絕及轉址判定／上限；轉址測試使用與產品 policy 相同的純驗證函式，未做實際 HTTPS 重導網路往返。未連網、未建置或執行 App；Hugging Face 實際 CDN 目的地主機尚未以 LuLu 實機核對，因此一般 CDN 相容性仍待確認。
+
+### SC-76 儲存庫圖片覆核與上游截圖圖說（L-109、L-111）
+
+- 2026-12-08 以 `38dca914` 為基準，清單中 25 項圖片的 SHA-256 均相符。逐項目視，實際渲染 3 項 SVG，逐一檢視 ICNS 的 10 個影格及 ICO 的 8 個影格。未見簡體字。逐項結果見 [圖片清單](../tools/zh-scan/images.tsv)。
+- 四張保留的英文 README 截圖已在各自圖說標示為上游舊畫面。辨識引擎畫面仍可見雲端 API 與伺服器選項，外觀畫面顯示雲端即時字幕開啟，AI 整理畫面顯示 AI 整理開啟。依原始碼設定，本 fork 僅提供本機辨識，即時字幕與 AI 整理預設關閉。
+- 此次結論限於清單所列雜湊的靜態素材及所檢視的畫面。自動掃描核對圖片清單及雜湊，圖片可見字樣依人工覆核。GitHub Actions 實跑、App 執行時畫面與打包資源仍待驗證。
