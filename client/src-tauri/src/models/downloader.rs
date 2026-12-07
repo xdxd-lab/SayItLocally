@@ -2747,7 +2747,7 @@ mod tests {
 
     #[test]
     fn test_validate_range_response_parts_cases() {
-        // 1. 標準有效 206 匹配透過
+        // 1. 標準有效 206 匹配通過
         assert!(validate_range_response_parts(
             206,
             Some("bytes 0-99/1000"),

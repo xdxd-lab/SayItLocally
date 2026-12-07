@@ -840,7 +840,7 @@ fn emit_update_progress(app: &AppHandle, downloaded: u64, total: u64, status: &s
 }
 
 /// 下載更新安裝包到臨時目錄，下載過程中透過 update-download-progress 事件上報真實位元組進度。
-/// sha512（manifest 裡的 Base64）必須有，落盤後校驗，不透過直接刪掉並報錯。
+/// sha512（manifest 裡的 Base64）必須有，落盤後校驗，不通過直接刪掉並報錯。
 /// 下載地址必須與伺服器設定或官方地址同源（net_policy::update_url_allowed）。
 #[tauri::command]
 pub async fn download_update(
@@ -1726,7 +1726,7 @@ mod resume_download_tests {
     }
 }
 
-/// macOS 更新指令碼端到端：用兩個 ad-hoc 簽名的假 .app 真跑一遍「解壓 → 驗籤 → 替換」。
+/// macOS 更新指令碼端到端：用兩個 ad-hoc 簽名的假 .app 真跑一遍「解壓 → 驗簽 → 替換」。
 /// 路徑裡故意帶空格和單引號，釘住 sh_quote。
 #[cfg(all(test, target_os = "macos"))]
 mod macos_installer_tests {

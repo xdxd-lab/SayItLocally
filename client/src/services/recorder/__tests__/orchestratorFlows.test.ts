@@ -150,6 +150,7 @@ vi.mock('../../../stores/activePreset', () => ({ setActivePresetKnown: vi.fn() }
 vi.mock('@/i18n', () => ({ t: (key: string) => key, getLocale: () => 'zh-TW' }))
 
 import * as bridge from '../../bridge'
+import { startCapture } from '../../audio'
 import { addRuntimeEvent } from '../../debugLog'
 import { RecorderOrchestrator } from '../RecorderOrchestrator'
 
@@ -406,6 +407,23 @@ describe('RecorderOrchestrator 失敗與邊界路徑', () => {
     expect(provider.start).not.toHaveBeenCalled()
     expect(overlayStates()).toContain('error')
     expect(provider.connect).toHaveBeenCalled()
+  })
+
+  it.each([
+    ['\u9ea6\u514b\u98ce無法開啟', 'recorder.microphoneUnavailable'],
+    ['麥克風無法開啟', 'recorder.microphoneUnavailable'],
+    ['microphone unavailable', 'recorder.microphoneUnavailable'],
+    ['audio device not found', 'recorder.microphoneUnavailable'],
+    ['unexpected startup failure', 'recorder.startFailed'],
+  ])('shows the matching recording error for %s', async (message, errorMessage) => {
+    await startedOrchestrator()
+    vi.mocked(startCapture).mockRejectedValueOnce(new Error(message))
+    emit('ptt-down')
+    await flush()
+
+    expect(vi.mocked(startCapture)).toHaveBeenCalled()
+    expect(bridge.presentOverlay).toHaveBeenCalledWith(expect.objectContaining({ state: 'error', errorMessage }))
+    expect(orch.getState()).toBe('idle')
   })
 })
 
