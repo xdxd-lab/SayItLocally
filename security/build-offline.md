@@ -63,3 +63,8 @@
 | `sayitapp.site`、`hf-mirror.com`、`registry.npmmirror.com`、各雲端辨識或 AI 服務主機 | — | 本 fork 已停用公告、更新、回饋、鏡像與雲端模式，**都不應出現** |
 
 - 模型下載以外，App 執行時不需要任何外部連線；本機辨識、錄音與資料都留在本機。
+
+## 模型下載轉址限制（L-104，SC-75）
+
+- Rust 下載器只接受 HTTPS 的 `huggingface.co`、`cdn-lfs.huggingface.co`、`cdn-lfs-<單一標籤後綴>.huggingface.co`、`cdn-lfs.hf.co`、`cas-bridge.xethub.hf.co` 與 `transfer.xethub.hf.co`；每次轉址都重驗主機、scheme、userinfo 與標準 443 連接埠，並限制最多十次轉址。大小及 SHA-256 驗證維持原樣。
+- 上方較早的主機表保留當時的觀察範圍，不代表程式允許任意 `*.hf.co`。這次未連網確認實際 CDN 目的地；首次建置與實機下載仍須由擁有者以 LuLu 核對。未知 CDN 可能被拒絕，應先依實際紀錄審查再更新白名單。

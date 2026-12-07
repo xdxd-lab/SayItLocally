@@ -87,3 +87,8 @@
 - 大量文字轉換不能只靠一種判定方式，轉完要抽查程式中比對用的字串。
 - 有些 shell 的 heredoc／echo 會把 `\uXXXX` 解成字元，含跳脫的檔案用腳本寫入。
 - 多行 import 區塊中間插入新 import 會讓 `tsc` 失敗；新增 i18n 例外要加 `i18n-allow` 標記。
+
+## 2026-12-08 補充
+
+- L-103：擁有者提供的 GitHub API 唯讀核對為 7 筆 open alerts（high 1、medium 6），npm 5（React Router 4、minimatch 1）、Rust 2（cookie 1、glib 1），`server/` 0；安全紀錄附原始序號。
+- L-104／SC-75：模型下載起點及每個轉址限定 HTTPS、白名單網域與標準 443 連接埠；大小及 SHA-256 驗證未變。離線測試結果見安全掃描紀錄。尚未連網驗證實際 CDN，也未建置或執行 App；一般 CDN 相容性須待擁有者實機以 LuLu 核對。
