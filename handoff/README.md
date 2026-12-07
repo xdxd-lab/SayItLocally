@@ -31,7 +31,7 @@
 4. 等擁有者通知可以首次建置後，使用現有本機模型測「千問」的自然辨識正確率。`local_transcribe` 沒有熱詞參數，本機沒有熱詞加成可測。
 5. 第三方聲明與授權目錄已列入 Tauri 打包設定（L-112）。散布前須建置並核對 `.app` 的 `Contents/Resources`。
 6. [安全與隱私強化紀錄](../security/README.md)已追加進度至 L-112，建置或實機驗證仍依各項狀態安排。
-7. 擁有者裝好 LuLu 並通知後：在 macOS（Apple Silicon）建置 v0.1.0，做實機與連線驗證；確認後才打 `v0.1.0` 標籤。
+7. 擁有者裝好 LuLu 並通知後，在 macOS（Apple Silicon）建置 v0.1.0，做實機與連線驗證。通過後先決定新的 fork 專屬版本標籤，取得發佈授權後再建立。遠端既有 `v0.1.0` 標籤保留原指向。
 
 ## 5. 擁有者決定（2026-12-07）
 - Breeze 等模型輸出維持現有 `s2twp` 轉換，暫不依有無簡體專用字決定是否轉換。原有的正體誤改風險仍適用，例如「里長、鄰里、于先生」。
@@ -98,8 +98,8 @@
 
 ## 2026-12-08 結案
 
-- 交付基準為 [草稿 PR #42](https://github.com/xdxd-lab/SayItLocally/pull/42) 的 head `7f953d0c044fb96a6edf8be91f38134f0e0711e4`（`dev/sil-next` → `hardening/local-only`）。此 head 已完成獨立覆核及本機驗收，結案時 PR 尚未合併。
-- Rust 依 `cargo test --offline --locked` 驗收，628 通過、0 失敗、9 忽略，另排除會停住的 `keyboard::macos::tests::last_input_age_is_reported` 1 項。舊備份還原與 UTF-16 字數、模型下載轉址限制、TypeScript、嚴格 i18n、簡體全文掃描與負向測試均通過。全文掃描在該 head 核對 15,782 行含漢字文字及 25 項圖片清單。
+- 功能驗收基準為 `7f953d0c044fb96a6edf8be91f38134f0e0711e4`，已完成獨立覆核及本機驗收。`972a358` 是本機交接文件提交。撰寫此段時，[PR #42](https://github.com/xdxd-lab/SayItLocally/pull/42)（`dev/sil-next` → `hardening/local-only`）為未合併的草稿，當時的 head 為 `7f953d0`。最新狀態及 head 以 PR 頁面為準。
+- Rust 依 `cargo test --offline --locked` 驗收，628 通過、0 失敗、9 忽略，另排除會停住的 `keyboard::macos::tests::last_input_age_is_reported` 1 項。舊備份還原與 UTF-16 字數、模型下載轉址限制、TypeScript、嚴格 i18n、簡體全文掃描與負向測試均通過。功能驗收基準的全文掃描核對 15,782 行含漢字文字及 25 項圖片清單。
 - Vitest 共 757 項，740 通過，17 項失敗與 [既有清單](vitest-known-failures-17.txt) 同名，未處理的 Promise 拒絕事件為 0。
 - L-103 仍有 7 筆 Dependabot 警示開啟（#81、#80、#79、#45、#44、#16、#15）。SC-77 已逐筆記錄受影響路徑，鎖檔尚未更新。官方來源的套件下載尚未取得擁有者同意。待同意後優先處理 cookie 0.18.3 與 React Router 7.18.3，minimatch 和 glib 分開驗證。
-- 本輪未跑 `cloud-smoke`，也未建置或開啟 App。等擁有者安裝 LuLu 並通知後，再於 Apple Silicon macOS 建置與實測 v0.1.0，核對錄音辨識、ZIP／WebDAV 還原、實際 CDN 轉址與外連，以及 `.app` 所附的第三方授權資源。實機驗收通過並取得發佈授權後，才建立 `v0.1.0` 標籤。
+- 本輪未跑 `cloud-smoke`，也未建置或開啟 App。等擁有者安裝 LuLu 並通知後，再於 Apple Silicon macOS 建置與實測 v0.1.0，核對錄音辨識、ZIP／WebDAV 還原、實際 CDN 轉址與外連，以及 `.app` 所附的第三方授權資源。遠端 `origin` 的 `refs/tags/v0.1.0` 已指向 `e9f0859`，不得覆寫。實機驗收通過後先決定新的 fork 專屬版本標籤，取得發佈授權後再建立。
