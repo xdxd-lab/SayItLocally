@@ -98,44 +98,52 @@ fn prefer_tai(text: String) -> String {
     }
 }
 
-/// 用指定後端轉換，不做語種判斷。
-pub fn convert_with(backend: ZhBackend, text: &str) -> String {
+fn try_convert_with(backend: ZhBackend, text: &str) -> Result<String, &'static str> {
     match backend {
-        ZhBackend::FerrousOpencc => match ferrous() {
-            Some(converter) => prefer_tai(converter.convert(text)),
-            None => text.to_string(),
-        },
+        ZhBackend::FerrousOpencc => ferrous().map(|converter| prefer_tai(converter.convert(text)))
+            .ok_or("BACKUP_HISTORY_CONVERSION"),
         #[cfg(test)]
-        ZhBackend::Passthrough => text.to_string(),
+        ZhBackend::Passthrough => Ok(text.to_string()),
     }
+}
+
+#[cfg(test)]
+fn convert_with(backend: ZhBackend, text: &str) -> String {
+    try_convert_with(backend, text).unwrap_or_else(|_| text.to_string())
 }
 
 /// 產品出口：逐句判斷，需要時轉成台灣正體，含假名的句子與介面指定日文時原樣回傳。
 /// 連續不含假名的句子合成一段一起轉，詞組比對不會被切句打斷。
 pub fn to_taiwan(text: &str, language: &str) -> String {
+    try_to_taiwan(text, language).unwrap_or_else(|_| text.to_string())
+}
+
+/// 匯入須能區分轉換失敗與文字原本就不需改寫。
+pub(crate) fn try_to_taiwan(text: &str, language: &str) -> Result<String, &'static str> {
     if language_is_japanese(language) || !text.chars().any(is_han) {
-        return text.to_string();
+        return Ok(text.to_string());
     }
     let mut out = String::with_capacity(text.len());
     let mut run = String::new();
-    let flush = |out: &mut String, run: &mut String| {
+    let flush = |out: &mut String, run: &mut String| -> Result<(), &'static str> {
         if sentence_needs_conversion(run) {
-            out.push_str(&convert_with(PRODUCT_BACKEND, run));
+            out.push_str(&try_convert_with(PRODUCT_BACKEND, run)?);
         } else {
             out.push_str(run);
         }
         run.clear();
+        Ok(())
     };
     for sentence in sentences(text) {
         if sentence.chars().any(is_kana) {
-            flush(&mut out, &mut run);
+            flush(&mut out, &mut run)?;
             out.push_str(sentence);
         } else {
             run.push_str(sentence);
         }
     }
-    flush(&mut out, &mut run);
-    out
+    flush(&mut out, &mut run)?;
+    Ok(out)
 }
 
 /// [自訂] SC-67：取代規則的「替換成」欄位在新增與匯入時轉成台灣正體（規則與辨識輸出相同，

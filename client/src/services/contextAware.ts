@@ -43,7 +43,7 @@ export function normalizeContextSelectionEditPrompt(value: unknown): string {
 }
 
 /**
- * [自訂] F14 PR-C：改為正體前的兩版簡體內建 Prompt（當時的現行版與它推導出的舊版），
+ * [自訂] 改為正體前的兩版簡體內建 Prompt（當時的現行版與它推導出的舊版），
  * 以指紋＋長度辨認（比照 store.ts 的 LEGACY_SIMPLIFIED_BUILTIN_PROMPTS）。匯入舊設定時，
  * 逐字相同的就是未修改的舊內建版，升級成正體現行版。原文以 Unicode 跳脫保存在
  * `__tests__/fixtures/legacySimplifiedContextEditPrompts.json`，由測試核對。

@@ -4,12 +4,22 @@
 name = "zh-crosstest"
 version = "0.0.0"
 edition = "2021"
+default-run = "zh-crosstest"
 publish = false
 license = "AGPL-3.0-only"
 
 [workspace]
 
+[features]
+default = ["comparison"]
+comparison = ["dep:opencc-fmmseg", "dep:zhconv"]
+
+[[bin]]
+name = "zh-crosstest"
+path = "src/main.rs"
+required-features = ["comparison"]
+
 [dependencies]
 ferrous-opencc = { version = "=0.4.0", default-features = false, features = ["s2t-conversion"] }
-opencc-fmmseg = "=0.13.1"
-zhconv = { version = "=0.4.2", default-features = false, features = ["mediawiki-tw", "opencc-tw"] }
+opencc-fmmseg = { version = "=0.13.1", optional = true }
+zhconv = { version = "=0.4.2", optional = true, default-features = false, features = ["mediawiki-tw", "opencc-tw"] }

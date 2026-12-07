@@ -29,6 +29,83 @@ fn download_io_error(context: &str, error: std::io::Error) -> String {
 const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 const READ_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 const PARALLEL_STATE_VERSION: u32 = 1;
+const MODEL_DOWNLOAD_MAX_REDIRECTS: usize = 10;
+
+/// 只允許模型目錄使用的 HTTPS 起點及已知 Hugging Face 檔案 CDN。
+/// 不接受任意 `*.hf.co`，避免其他服務或租戶網域被當成模型下載目的地。
+fn is_trusted_model_download_host(host: &str) -> bool {
+    host == "huggingface.co"
+        || host == "cdn-lfs.hf.co"
+        || host
+            .strip_suffix(".huggingface.co")
+            .is_some_and(|prefix| {
+                (prefix == "cdn-lfs" || prefix.starts_with("cdn-lfs-")) && !prefix.contains('.')
+            })
+        || matches!(host, "cas-bridge.xethub.hf.co" | "transfer.xethub.hf.co")
+}
+
+fn validate_model_download_url(url: &reqwest::Url) -> Result<(), String> {
+    if url.scheme() != "https" {
+        return Err(download_error(
+            "download_network",
+            "Model download URL must use HTTPS",
+        ));
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(download_error(
+            "download_network",
+            "Model download URL must not contain user information",
+        ));
+    }
+    if url.port_or_known_default() != Some(443) {
+        return Err(download_error(
+            "download_network",
+            "Model download URL uses an unexpected port",
+        ));
+    }
+    if !url
+        .host_str()
+        .is_some_and(is_trusted_model_download_host)
+    {
+        return Err(download_error(
+            "download_network",
+            "Model download URL host is not allowlisted",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_model_download_url_str(raw_url: &str) -> Result<(), String> {
+    let url = reqwest::Url::parse(raw_url)
+        .map_err(|_| download_error("download_network", "Model download URL is invalid"))?;
+    validate_model_download_url(&url)
+}
+
+fn validate_model_download_redirect(
+    url: &reqwest::Url,
+    previous_url_count: usize,
+) -> Result<(), String> {
+    // reqwest includes the initial URL in `previous`; `> 10` matches its default policy.
+    if previous_url_count > MODEL_DOWNLOAD_MAX_REDIRECTS {
+        return Err(download_error(
+            "download_network",
+            "Too many model download redirects",
+        ));
+    }
+    validate_model_download_url(url)
+}
+
+fn model_download_redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        match validate_model_download_redirect(attempt.url(), attempt.previous().len()) {
+            Ok(()) => attempt.follow(),
+            Err(error) => attempt.error(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                error,
+            )),
+        }
+    })
+}
 
 #[derive(Default)]
 struct DownloadActivity {
@@ -343,7 +420,7 @@ fn reuse_verified_download(
     Ok(false)
 }
 
-// [自訂] REV9：下載暫存與中斷後的權重都不得指向其它檔案。
+// [自訂] 下載暫存與中斷後的權重都不得指向其它檔案。
 fn artifact_has_multiple_links(_metadata: &std::fs::Metadata) -> bool {
     #[cfg(unix)]
     {
@@ -526,8 +603,18 @@ fn build_http_client() -> Result<reqwest::Client, String> {
         .pool_max_idle_per_host(16)
         .connect_timeout(CONNECT_TIMEOUT)
         .read_timeout(READ_IDLE_TIMEOUT)
+        .redirect(model_download_redirect_policy())
         .build()
         .map_err(|e| download_error("download_network", format!("Failed to create HTTP client: {}", e)))
+}
+
+// 本機測試替身只需呼叫 loopback HTTP，且不跟隨任何轉址；產品 client 一律使用上方嚴格政策。
+#[cfg(test)]
+fn build_test_http_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .expect("test HTTP client should build")
 }
 
 fn full_request(client: &reqwest::Client, url: &str) -> reqwest::RequestBuilder {
@@ -925,7 +1012,7 @@ fn parallel_chunk_path(temp_path: &Path, index: usize) -> PathBuf {
 fn persist_parallel_state(path: &Path, state: &ParallelDownloadState) -> Result<(), String> {
     let bytes = serde_json::to_vec(state)
         .map_err(|error| download_error("download_failed", format!("Failed to serialize download state: {}", error)))?;
-    // [自訂] REV9：先寫另一份。磁碟滿時，舊的組裝進度仍可用於截短與重試。
+    // [自訂] 先寫另一份。磁碟滿時，舊的組裝進度仍可用於截短與重試。
     let staged = sibling_path(path, &format!(".{}.tmp", uuid::Uuid::new_v4()));
     let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&staged)
         .map_err(|error| download_io_error("Failed to stage parallel download state", error))?;
@@ -1196,7 +1283,7 @@ fn assemble_parallel_chunks(
     Ok(())
 }
 
-// [自訂] REV10：讀不到來源分片就重置下載；寫入組裝檔失敗則保留續傳資料。
+// [自訂] 讀不到來源分片就重置下載；寫入組裝檔失敗則保留續傳資料。
 fn copy_completed_chunk(
     source: &mut impl std::io::Read,
     assembled: &mut impl Write,
@@ -1222,6 +1309,7 @@ fn copy_completed_chunk(
 
 /// 併發下載到獨立分片檔案；每個分片可跨呼叫續傳，完成後按順序組裝並逐段釋放空間。
 async fn download_file_parallel(
+    client: &reqwest::Client,
     report: &(dyn Fn(DownloadProgress) + Sync),
     model_id: &str,
     file_name: &str,
@@ -1255,7 +1343,6 @@ async fn download_file_parallel(
             )?;
         }
         let downloaded_total = Arc::new(AtomicU64::new(initial_downloaded));
-        let client = build_http_client()?;
         let mut futures = FuturesUnordered::new();
 
         for chunk in chunks.iter().cloned() {
@@ -1490,6 +1577,7 @@ fn prepare_stream_partial(
 
 /// 單流下載（用於小檔案、不支援 Range 的服務端或併發協議失敗時的 Fallback）
 async fn download_file_single_stream(
+    client: &reqwest::Client,
     report: &(dyn Fn(DownloadProgress) + Sync),
     model_id: &str,
     file_name: &str,
@@ -1519,7 +1607,6 @@ async fn download_file_single_stream(
         return Ok(());
     };
 
-    let client = build_http_client()?;
     let (response, mut downloaded, is_resume) = if downloaded_initial > 0 {
         emit_progress(
             report,
@@ -1712,7 +1799,7 @@ pub async fn download_file(
     ).await
 }
 
-// [自訂] SC-38：測試可走完整下載流程，終止失敗只通知一次。
+// [自訂] SC-38：入口統一處理終止失敗，且只通知一次。
 async fn download_file_with_progress(
     report: &(dyn Fn(DownloadProgress) + Sync),
     model_id: &str,
@@ -1724,9 +1811,57 @@ async fn download_file_with_progress(
     file_index: u32,
     file_count: u32,
 ) -> Result<(), String> {
+    let result = async {
+        validate_model_download_url_str(url)?;
+        let client = build_http_client()?;
+        download_file_inner(
+            &client,
+            report,
+            model_id,
+            file_name,
+            url,
+            expected_size,
+            expected_sha256,
+            dest_dir,
+            file_index,
+            file_count,
+        )
+        .await
+    }.await;
+    if let Err(error) = &result {
+        emit_progress(
+            report, model_id, file_name, 0, expected_size, "failed", Some(error), file_index, file_count,
+        );
+    }
+    result
+}
+
+#[cfg(test)]
+async fn download_file_with_test_client(
+    report: &(dyn Fn(DownloadProgress) + Sync),
+    model_id: &str,
+    file_name: &str,
+    url: &str,
+    expected_size: u64,
+    expected_sha256: Option<&str>,
+    dest_dir: &Path,
+    file_index: u32,
+    file_count: u32,
+) -> Result<(), String> {
+    let client = build_test_http_client();
     let result = download_file_inner(
-        report, model_id, file_name, url, expected_size, expected_sha256, dest_dir, file_index, file_count,
-    ).await;
+        &client,
+        report,
+        model_id,
+        file_name,
+        url,
+        expected_size,
+        expected_sha256,
+        dest_dir,
+        file_index,
+        file_count,
+    )
+    .await;
     if let Err(error) = &result {
         emit_progress(
             report, model_id, file_name, 0, expected_size, "failed", Some(error), file_index, file_count,
@@ -1736,6 +1871,7 @@ async fn download_file_with_progress(
 }
 
 async fn download_file_inner(
+    client: &reqwest::Client,
     report: &(dyn Fn(DownloadProgress) + Sync),
     model_id: &str,
     file_name: &str,
@@ -1804,8 +1940,7 @@ async fn download_file_inner(
     }
 
     // [自訂] SC-35：舊檔保留至新檔通過驗證。
-    let client = build_http_client()?;
-    let probe = probe_url(&client, url).await;
+    let probe = probe_url(client, url).await;
     let total_size = resolve_download_size(expected_size, probe.size)?;
 
     // 舊版留下的連續 .part 優先續傳，避免為了切換併發實現而浪費已有進度。
@@ -1817,6 +1952,7 @@ async fn download_file_inner(
 
     if can_parallel && (!stream_partial_exists || parallel_state_exists) {
         let result = download_file_parallel(
+            client,
             report,
             model_id,
             file_name,
@@ -1850,6 +1986,7 @@ async fn download_file_inner(
                     &chunks,
                 );
                 download_file_single_stream(
+                    client,
                     report,
                     model_id,
                     file_name,
@@ -1869,6 +2006,7 @@ async fn download_file_inner(
         }
     } else {
         let result = download_file_single_stream(
+            client,
             report,
             model_id,
             file_name,
@@ -1916,6 +2054,79 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::thread;
+
+    #[test]
+    fn model_download_url_policy_allows_only_https_trusted_model_hosts() {
+        for allowed in [
+            "https://huggingface.co/model/file.gguf",
+            "https://cdn-lfs.huggingface.co/model/file.gguf",
+            "https://cdn-lfs-us-1.huggingface.co/model/file.gguf",
+            "https://cdn-lfs.hf.co/model/file.gguf",
+            "https://cas-bridge.xethub.hf.co/model/file.gguf",
+            "https://transfer.xethub.hf.co/model/file.gguf",
+            "https://huggingface.co:443/model/file.gguf",
+        ] {
+            assert!(validate_model_download_url_str(allowed).is_ok(), "{allowed}");
+        }
+
+        for rejected in [
+            "http://huggingface.co/model/file.gguf",
+            "https://attacker.example/model/file.gguf",
+            "https://huggingface.co.attacker.example/model/file.gguf",
+            "https://not-huggingface.co/model/file.gguf",
+            "https://evil.hf.co/model/file.gguf",
+            "https://cdn-lfsevil.huggingface.co/model/file.gguf",
+            "https://cdn-lfs.evil.huggingface.co/model/file.gguf",
+            "https://huggingface.co@attacker.example/model/file.gguf",
+            "https://user@huggingface.co/model/file.gguf",
+            "https://user:secret@huggingface.co/model/file.gguf",
+            "https://huggingface.co:8443/model/file.gguf",
+            "ftp://huggingface.co/model/file.gguf",
+            "not a URL",
+        ] {
+            assert!(validate_model_download_url_str(rejected).is_err(), "{rejected}");
+        }
+    }
+
+    #[test]
+    fn every_redirect_destination_uses_the_same_policy_and_hop_limit() {
+        let allowed = reqwest::Url::parse("https://cas-bridge.xethub.hf.co/signed/model").unwrap();
+        assert!(validate_model_download_redirect(&allowed, 1).is_ok());
+        assert!(validate_model_download_redirect(&allowed, MODEL_DOWNLOAD_MAX_REDIRECTS).is_ok());
+        assert!(validate_model_download_redirect(&allowed, MODEL_DOWNLOAD_MAX_REDIRECTS + 1).is_err());
+
+        for rejected in [
+            "http://cdn-lfs.huggingface.co/model",
+            "https://attacker.example/model",
+            "https://cdn-lfs.huggingface.co:9443/model",
+            "https://name@huggingface.co/model",
+        ] {
+            let destination = reqwest::Url::parse(rejected).unwrap();
+            assert!(validate_model_download_redirect(&destination, 1).is_err(), "{rejected}");
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn product_download_rejects_non_https_origin_before_filesystem_or_network() {
+        let dir = unique_test_path("reject_http_origin");
+        let statuses = Mutex::new(Vec::new());
+        let error = download_file_with_progress(
+            &|progress| statuses.lock().unwrap().push(progress.status),
+            "test",
+            "weight.gguf",
+            "http://huggingface.co/model/file.gguf",
+            3,
+            Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
+            &dir,
+            1,
+            1,
+        )
+        .await
+        .unwrap_err();
+        assert!(error.starts_with("sayit_error:download_network:"));
+        assert!(!dir.exists());
+        assert_eq!(statuses.into_inner().unwrap(), ["failed"]);
+    }
 
     fn unique_test_path(label: &str) -> PathBuf {
         let nonce = std::time::SystemTime::now()
@@ -2058,9 +2269,20 @@ mod tests {
         let state_path = parallel_state_path(&partial);
         persist_parallel_state(&state_path, &state).unwrap();
         tauri::async_runtime::block_on(download_file_parallel(
-            &|_| {}, "test", "weight.gguf", &state.source_url, state.total_size,
-            state.expected_sha256.as_deref().unwrap(), None, &partial, &dest, 1, 1,
-        )).unwrap();
+            &build_test_http_client(),
+            &|_| {},
+            "test",
+            "weight.gguf",
+            &state.source_url,
+            state.total_size,
+            state.expected_sha256.as_deref().unwrap(),
+            None,
+            &partial,
+            &dest,
+            1,
+            1,
+        ))
+        .unwrap();
         assert!(!state_path.exists());
         assert!(!partial.exists());
         assert_eq!(fs::read(&dest).unwrap(), b"abc");
@@ -2227,7 +2449,7 @@ mod tests {
             b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nxyz".to_vec(),
         ]);
         let statuses = Mutex::new(Vec::new());
-        let error = download_file_with_progress(
+        let error = download_file_with_test_client(
             &|progress| statuses.lock().unwrap().push(progress.status),
             "test", "weight.gguf", &url, 3,
             Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
@@ -2252,7 +2474,7 @@ mod tests {
         std::fs::write(&valid, b"abc").unwrap();
         let dest = dir.join("weight.gguf");
         let statuses = Mutex::new(Vec::new());
-        download_file_with_progress(
+        download_file_with_test_client(
             &|progress| statuses.lock().unwrap().push(progress.status),
             "test", "weight.gguf", "http://127.0.0.1:0/model", 3,
             Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
@@ -2269,7 +2491,7 @@ mod tests {
     async fn download_rejects_destination_directory_before_connecting() {
         let dir = unique_test_path("directory_destination");
         std::fs::create_dir_all(dir.join("weight.gguf")).unwrap();
-        let error = download_file_with_progress(
+        let error = download_file_with_test_client(
             &|_| {},
             "test", "weight.gguf", "http://127.0.0.1:0/model", 3,
             Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"),
@@ -2288,7 +2510,7 @@ mod tests {
             "\"model-v1\"",
             b"a",
         )]);
-        let probe = probe_url(&build_http_client().unwrap(), &url).await;
+        let probe = probe_url(&build_test_http_client(), &url).await;
         assert!(probe.supports_range);
         assert_eq!(probe.size, 6);
         assert_eq!(probe.strong_etag.as_deref(), Some("\"model-v1\""));
@@ -2312,7 +2534,7 @@ mod tests {
         )]);
         let downloaded = Arc::new(AtomicU64::new(2));
         let result = download_chunk(
-            build_http_client().unwrap(),
+            build_test_http_client(),
             url,
             chunk_path.clone(),
             ChunkSpec {
@@ -2346,7 +2568,7 @@ mod tests {
             b"data",
         )]);
         let error = download_chunk(
-            build_http_client().unwrap(),
+            build_test_http_client(),
             url,
             chunk_path.clone(),
             ChunkSpec {
@@ -2747,7 +2969,7 @@ mod tests {
 
     #[test]
     fn test_validate_range_response_parts_cases() {
-        // 1. 標準有效 206 匹配透過
+        // 1. 標準有效 206 匹配通過
         assert!(validate_range_response_parts(
             206,
             Some("bytes 0-99/1000"),

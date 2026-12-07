@@ -1023,9 +1023,9 @@ fn reload_allowed_in_window(history: &mut Vec<i64>, now_ms: i64, window_ms: i64,
     true
 }
 
-/// 主窗藏到托盤時告訴 WebView2「記憶體可以少用」，再顯示時恢復。
+/// 主窗藏到系統匣時告訴 WebView2「記憶體可以少用」，再顯示時恢復。
 ///
-/// 主窗藏著的時間遠多於開著的時間（常駐托盤 + 開機自啟），而它的渲染程序是 SayItLocally 記憶體的大頭。
+/// 主窗藏著的時間遠多於開著的時間（常駐系統匣 + 開機自啟），而它的渲染程序是 SayItLocally 記憶體的大頭。
 /// 只是記憶體目標，不停 JS：錄音、WebSocket 都跑在這個程序裡，必須照常工作（所以不用 TrySuspend）。
 /// 執行時太舊（沒有 ICoreWebView2_19）就什麼也不做。
 pub fn set_main_window_memory_low(window: &tauri::WebviewWindow, low: bool) {
@@ -1083,7 +1083,7 @@ pub fn show_main_window(window: &tauri::WebviewWindow) {
     let _ = window.set_focus();
 }
 
-/// 主窗藏到托盤的統一入口。
+/// 主窗藏到系統匣的統一入口。
 pub fn hide_main_window(window: &tauri::Window) {
     let _ = window.hide();
     set_dock_icon_visible(window.app_handle(), false);

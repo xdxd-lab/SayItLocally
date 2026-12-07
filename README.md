@@ -81,25 +81,25 @@ Local recognition ships seven GGUF models, with GPU acceleration when available:
 
 <img src="docs/images/readme/home-en.png" width="760" alt="SayIt home screen showing dictation stats and a feedback box">
 
-*Home — dictation stats, the active shortcut, and a feedback box that carries your last transcript.*
+*Older upstream screenshot of Home, showing dictation stats, the active shortcut, and a feedback box.*
 
 <br>
 
 <img src="docs/images/readme/voice-engine-en.png" width="760" alt="Voice engine settings with Local, Cloud API, and Server mode cards above the model list">
 
-*Voice engine — choose Local, Cloud API, or Server mode, then download and switch recognition models. Detected GPUs are used automatically. (This fork: Local mode only.)*
+*Older upstream screenshot of Voice Engine, showing Local, Cloud API, and Server modes. SayItLocally offers local speech recognition only.*
 
 <br>
 
 <img src="docs/images/readme/ai-cleanup-en.png" width="760" alt="AI cleanup settings showing built-in presets and per-app rules">
 
-*AI cleanup — every built-in preset is editable, and per-app rules can switch presets based on the app you are typing into.*
+*Older upstream screenshot showing AI cleanup turned on, with built-in presets and per-app rules. AI cleanup is off by default in SayItLocally.*
 
 <br>
 
 <img src="docs/images/readme/appearance-en.png" width="760" alt="Appearance settings with app themes, waveform themes, overlay width, and a live overlay preview">
 
-*Appearance — three app themes, waveform styles, overlay width, and live captions with a preview of the overlay.*
+*Older upstream screenshot of Appearance, showing cloud live captions turned on. SayItLocally has live captions off by default and uses local speech recognition only.*
 
 </div>
 

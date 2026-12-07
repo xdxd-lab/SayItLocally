@@ -103,7 +103,7 @@ export function composeHotwords(
  * **凡是要拿內建分類實際詞表的地方都要把它一起傳進來**，否則使用者加的詞在那條路徑上不生效。
  */
 /**
- * [自訂] F14 PR-C：內建詞改為正體前存下的舊寫法 → 現行寫法。舊設定裡的簡體「千問」
+ * [自訂] 內建詞改為正體前存下的舊寫法 → 現行寫法。舊設定裡的簡體「千問」
  * （以 Unicode 跳脫保存）讀取時換成「千問」，不會因不在現行詞表而被濾掉。
  */
 const LEGACY_BUILTIN_WORD_ALIASES: Readonly<Record<string, string>> = {

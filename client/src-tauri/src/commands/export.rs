@@ -45,14 +45,14 @@ fn check_export_extension(path: &std::path::Path, allowed: &[&str]) -> Result<()
     }
 }
 
-/// [自訂] SCAN1-12（L-82）：前端只給檔名（相對路徑）時，原本會寫進程序的工作目錄（位置不明）。
+/// [自訂] L-82：前端只給檔名（相對路徑）時，原本會寫進程序的工作目錄（位置不明）。
 /// 改成固定寫到「下載／SayItLocally Exports」，和備份同一層，使用者找得到、也知道要自行管理。
 fn resolve_export_path(default_path: &str) -> Result<std::path::PathBuf, String> {
     let path = std::path::PathBuf::from(default_path);
     if path.is_absolute() {
         return Ok(path);
     }
-    // REV1：相對路徑只接受單一檔名，不允許 `..` 或子目錄跳出匯出資料夾。
+    // 相對路徑只接受單一檔名，不允許 `..` 或子目錄跳出匯出資料夾。
     let mut parts = path.components();
     let name = match (parts.next(), parts.next()) {
         (Some(std::path::Component::Normal(name)), None) => name.to_owned(),

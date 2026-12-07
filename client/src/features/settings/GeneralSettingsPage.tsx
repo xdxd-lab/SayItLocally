@@ -172,7 +172,7 @@ export default function GeneralSettingsPage() {
       setLanguagePreference(previous)
       await switchLanguage(previous).catch(() => { })
     }
-    // 托盤選單（以及 mac 的頂部應用選單）是原生的，不會跟著網頁換語言，要讓 Rust 改文字
+    // 系統匣選單（以及 mac 的頂部應用選單）是原生的，不會跟著網頁換語言，要讓 Rust 改文字
     void bridge.refreshNativeMenus().catch(() => { })
   }
   const toggleAutoLaunch = async () => { const next = !autoLaunch; setAutoLaunch(next); await bridge.setAutoLaunch(next) }

@@ -50,3 +50,21 @@ it('writes history CSV exactly as the shared Rust fixture expects', () => {
   ] as unknown as HistoryRecord[]
   expect(historyToCsv(records)).toBe(fixture)
 })
+
+it('includes conversion time, reason, and affected fields with the matching CSV record', () => {
+  const reason = '舊歷史匯入轉為台灣正體' // i18n-allow: Stored backup metadata fixture.
+  const record = {
+    id: 'converted',
+    historyTextConversion: {
+      convertedAt: '2026-12-01T03:04:05.123Z',
+      reason,
+      fields: ['asrText', 'llmText'],
+    },
+  } as HistoryRecord
+
+  const [header, converted, other] = historyToCsv([record, { id: 'other' } as HistoryRecord]).split('\n')
+  expect(header).toMatch(/historyTextConvertedAt,historyTextConversionReason,historyTextConversionFields$/)
+  expect(converted.startsWith('converted,')).toBe(true)
+  expect(converted.endsWith(`,2026-12-01T03:04:05.123Z,${reason},asrText llmText`)).toBe(true)
+  expect(other).toMatch(/^other,.*,,,$/)
+})

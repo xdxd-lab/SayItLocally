@@ -1,0 +1,242 @@
+[
+  {
+    "path": "CHANGELOG.md",
+    "rule": "s2twp",
+    "line_sha256": "4804d8a0e05971310f8d9e79b372efd969dc38a6d39de39ca41e557a2fc863da",
+    "reason": "說明視窗受裁切的條件與程度，只有副詞用法。"
+  },
+  {
+    "path": "CHANGELOG.md",
+    "rule": "s2twp",
+    "line_sha256": "b6eac4e4397a53164598e0818d4a77d3c031c424813e388cda17d568fe348212",
+    "reason": "只支援英文表示語言範圍。"
+  },
+  {
+    "path": "client/scripts/macos/build-release.sh",
+    "rule": "s2twp",
+    "line_sha256": "c14aa509285c61eb7a40d9b4bb20bd12eaf27578b640c882a2079a40862916cf",
+    "reason": "保留描述 DMG 視窗配置的既有用字。"
+  },
+  {
+    "path": "client/src-tauri/src/commands/diagnostics.rs",
+    "rule": "s2twp",
+    "line_sha256": "cdd6d97607d5c0643baf3d7abebb4185afdaac7c2de5e7ed9db22fdee63c8fa2",
+    "reason": "只留一份描述診斷包的保留上限。"
+  },
+  {
+    "path": "client/src-tauri/src/models/gguf_asr.rs",
+    "rule": "s2twp",
+    "line_sha256": "b684b620c7e7c870314e06583310a94cd97e342561155b132de647bc4bdac359",
+    "reason": "吃是口語的耗用記憶體。"
+  },
+  {
+    "path": "client/src-tauri/src/providers/ai_openai_compat.rs",
+    "rule": "s2twp",
+    "line_sha256": "b9818cc3a5cf65f556de8dcf9cefa135eaa6dbd055f778ee8eda4ebf7261ece6",
+    "reason": "通吃為既有口語寫法。"
+  },
+  {
+    "path": "client/src-tauri/src/providers/asr_doubao_stream.rs",
+    "rule": "s2twp",
+    "line_sha256": "f4c6f97757452cea0c2d540be4e05177ced62dcbbae268ca1a4cd0aee8dd05f3",
+    "reason": "只開通描述帳號的開通範圍。"
+  },
+  {
+    "path": "client/src-tauri/src/providers/asr_openai_chat_audio.rs",
+    "rule": "s2twp",
+    "line_sha256": "02cd4cc65b43a6d9c03b91e692fa40629c482a326cb1bca4544ad0033b83ecc1",
+    "reason": "限定模型標記的影響範圍。"
+  },
+  {
+    "path": "client/src-tauri/src/providers/asr_qwen_realtime.rs",
+    "rule": "s2twp",
+    "line_sha256": "edd1d16dd123567960660f7bff0a56ef0ae4885d5997288b7294b9b0cc5b7cf8",
+    "reason": "限定音訊事件條數的變化。"
+  },
+  {
+    "path": "client/src-tauri/src/providers/capabilities.rs",
+    "rule": "s2twp",
+    "line_sha256": "a52f7fdf9e49a09e711389028190fea01cab7a1520b6d09632a9ceaa98630b84",
+    "reason": "只認用作判斷測試連線的副詞。"
+  },
+  {
+    "path": "client/src-tauri/src/window/mod.rs",
+    "rule": "s2twp",
+    "line_sha256": "52aa823216f7e6a93ff12f684d6620ec6a6243a9fd3da95901a7ba3bd8a93012",
+    "reason": "只讓下一次受益表示限制適用次數。"
+  },
+  {
+    "path": "client/src-tauri/src/zh_output.rs",
+    "rule": "s2twp",
+    "line_sha256": "65901f8b6bbaa2bfff4091c4f1ec4d2af876da645967fdaf7d42a19f0adc9aa5",
+    "reason": "註解列出兼有正體用法且刻意排除於字表的字。"
+  },
+  {
+    "path": "client/src-tauri/src/zh_output.rs",
+    "rule": "s2twp",
+    "line_sha256": "96cdf499e7634a8cd0787d39974a4a342dff5081401aacd5098f552f4009faac",
+    "reason": "測試註解說明可用於正體的字及測試覆蓋限制。"
+  },
+  {
+    "path": "client/src/components/Sidebar.tsx",
+    "rule": "s2twp",
+    "line_sha256": "b083e56b0610df9e176714c5997ae613df9275a3210c59f882d42e1d518dc107",
+    "reason": "只有伺服器模式表示狀態圖示的適用範圍。"
+  },
+  {
+    "path": "client/src/features/settings/aiProviderCatalog.ts",
+    "rule": "s2twp",
+    "line_sha256": "b8f583283e74821db263e539e3e8986ea63676ea7e6996f8807e5e8113fc558e",
+    "reason": "說明地區預設的適用條件。"
+  },
+  {
+    "path": "client/src/i18n/locales/zh-TW.json",
+    "rule": "s2twp",
+    "line_sha256": "13e8285f6a215949a4588f436963aebade8387460fa4f544c53ddc9c0e7df4cb",
+    "reason": "只能描述組合鍵數量限制。"
+  },
+  {
+    "path": "client/src/i18n/locales/zh-TW.json",
+    "rule": "s2twp",
+    "line_sha256": "c1645dc77ef5478d837d23197dca625112aaf9c926fe198b9b00f9956f3a3eb1",
+    "reason": "說明本機辨識設定的範圍和單一語種的情境。"
+  },
+  {
+    "path": "client/src/i18n/locales/zh-TW.json",
+    "rule": "s2twp",
+    "line_sha256": "2fa5b3a94d3e450329bff94fbd3b2fbb1d0569e006821d52116c1b6305f9c78a",
+    "reason": "簡短提示說明語言設定適用的模式。"
+  },
+  {
+    "path": "client/src/i18n/locales/zh-TW.json",
+    "rule": "s2twp",
+    "line_sha256": "cb028e565a6d3e22ce8d7a2ae06e31946146a643eb4be57ad166963027cb2aea",
+    "reason": "完整提示說明辨識範圍及口述語種。"
+  },
+  {
+    "path": "client/src/services/defaults.ts",
+    "rule": "s2twp",
+    "line_sha256": "284c17455a4836cb81ee775180704237d28bc204b67a4ce4a9d06f6952af6b57",
+    "reason": "限定加速選項對速度的影響。"
+  },
+  {
+    "path": "client/src/services/textPostProcess.ts",
+    "rule": "cp950",
+    "line_sha256": "c2536b55d40ef99735744f37808ea690d1d27af787933203166c5254bc6b0ff0",
+    "reason": "U+3007是中文數字零，列在數值對照表中。"
+  },
+  {
+    "path": "client/src/services/textPostProcess.ts",
+    "rule": "cp950",
+    "line_sha256": "d648fef73783eda5467f2c158b119444c271f34db1b423f62c7d337cd5c09f23",
+    "reason": "U+3007用於辨認中文數字。"
+  },
+  {
+    "path": "client/src/services/textPostProcess.ts",
+    "rule": "cp950",
+    "line_sha256": "153ddebeac8a0ab8e9bc92a96b8ec4e3ec7c1fbc903c81b615adc59d6d36d6ba",
+    "reason": "U+3007用於辨認中文數字的單個數位。"
+  },
+  {
+    "path": "client/src/services/textPostProcess.ts",
+    "rule": "cp950",
+    "line_sha256": "f03b23bf809532d0eb0a531bd8c926cd98ca8025a043d758236de7ec29dcc447",
+    "reason": "U+3007與零皆應觸發零的判斷。"
+  },
+  {
+    "path": "client/src/themes/index.ts",
+    "rule": "s2twp",
+    "line_sha256": "50cf0528d09fe5b588a674848d0d7efc6df6fccafbd914488f67551017dec788",
+    "reason": "限定設定失敗的影響範圍。"
+  },
+  {
+    "path": "handoff/README.md",
+    "rule": "cp950",
+    "line_sha256": "92fd4d22e26fbb4cc2925e89181c6435bf5baf9e6f4455e5c22442d55f1743af",
+    "reason": "交接列出正體的中文數字零及可能誤報的合法用字。"
+  },
+  {
+    "path": "security/scan-log.md",
+    "rule": "s2twp",
+    "line_sha256": "1e10b6296bba05bbfec7bd3eaf0e456bc0d40e9f21fbf4dc400cca6098b43248",
+    "reason": "歷史紀錄說明此行為對效能的影響。"
+  },
+  {
+    "path": "security/scan-log.md",
+    "rule": "s2twp",
+    "line_sha256": "2931f2d824cf38750311480610229a56615afc3d3b0e657c151461efadaaca20",
+    "reason": "限定中繼資料的範圍。"
+  },
+  {
+    "path": "security/scan-log.md",
+    "rule": "s2twp",
+    "line_sha256": "0f488c3ae35601f221956f2d0d3b11791dcac5bd014f08d74e8876457fc3aa06",
+    "reason": "歷史紀錄保留于姓的原字，說明轉換器的誤改。"
+  },
+  {
+    "path": "security/scan-log.md",
+    "rule": "fixed",
+    "line_sha256": "e56650d6ba5ea5047e7ce0f52f60dc91c8c88a8067ce2b271072b8baff49e5b5",
+    "reason": "安全紀錄原文，逐字保留當時修正前的範例。"
+  },
+  {
+    "path": "security/README.md",
+    "rule": "fixed",
+    "line_sha256": "c8f89d287b961653068677ca51bde40bb8b3138b7d8ba6bc5cca6b1ffe81f23c",
+    "reason": "保留早期安全索引所記錄的操作入口。"
+  },
+  {
+    "path": "security/README.md",
+    "rule": "s2twp",
+    "line_sha256": "c8f89d287b961653068677ca51bde40bb8b3138b7d8ba6bc5cca6b1ffe81f23c",
+    "reason": "保留早期安全索引所記錄的操作入口。"
+  },
+  {
+    "path": "security/leak-register.md",
+    "rule": "fixed",
+    "line_sha256": "684370b625f6cf4480c70a5db24718367956b78543245186bbf4ea188f3c596c",
+    "reason": "保留 L-08 的原始設定與風險記錄。"
+  },
+  {
+    "path": "security/leak-register.md",
+    "rule": "s2twp",
+    "line_sha256": "684370b625f6cf4480c70a5db24718367956b78543245186bbf4ea188f3c596c",
+    "reason": "保留 L-08 的原始設定與風險記錄。"
+  },
+  {
+    "path": "security/leak-register.md",
+    "rule": "fixed",
+    "line_sha256": "17aeac6cb7f55d1870c2e97fd7c47c74167ee6ac042f8ffea8a6f60684027d19",
+    "reason": "保留 L-22 的原始操作入口記錄。"
+  },
+  {
+    "path": "security/leak-register.md",
+    "rule": "s2twp",
+    "line_sha256": "17aeac6cb7f55d1870c2e97fd7c47c74167ee6ac042f8ffea8a6f60684027d19",
+    "reason": "保留 L-22 的原始操作入口記錄。"
+  },
+  {
+    "path": "security/leak-register.md",
+    "rule": "fixed",
+    "line_sha256": "420e08aa61a8c854c926bea982486288823db1dea902e6225d3ee435a52859c0",
+    "reason": "保留 L-48 的原始防線缺口記錄。"
+  },
+  {
+    "path": "security/leak-register.md",
+    "rule": "s2twp",
+    "line_sha256": "420e08aa61a8c854c926bea982486288823db1dea902e6225d3ee435a52859c0",
+    "reason": "保留 L-48 的原始防線缺口記錄。"
+  },
+  {
+    "path": "security/scan-log.md",
+    "rule": "fixed",
+    "line_sha256": "f05878925723a31ab0dcfc14f945a6d37a953dc1517a096215f83a0036df4f31",
+    "reason": "保留 SC-66 引用修正前詞形的原始紀錄。"
+  },
+  {
+    "path": "security/scan-log.md",
+    "rule": "s2twp",
+    "line_sha256": "f05878925723a31ab0dcfc14f945a6d37a953dc1517a096215f83a0036df4f31",
+    "reason": "保留 SC-66 引用修正前詞形的原始紀錄。"
+  }
+]

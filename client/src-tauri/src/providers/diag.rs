@@ -272,7 +272,7 @@ pub fn http_summary(
 mod tests {
     use super::*;
 
-    /// [自訂] F14 PR-C：供應商錯誤可能是簡體原文，也可能是正體；兩種都要分到同一類。
+    /// [自訂] 供應商錯誤可能是簡體原文，也可能是正體；兩種都要分到同一類。
     /// 簡體以 Unicode 跳脫保存，註解寫對應的正體。
     #[test]
     fn simplified_and_traditional_provider_errors_classify_the_same() {

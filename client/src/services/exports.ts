@@ -33,7 +33,7 @@ const SETTINGS_EXPORT_KEYS = [
   'overlayShowDuration',
   'overlayWaveTheme',
   'overlayWaveCustom',
-  // [自訂] SCAN1-4（L-74）：'selectedMic'（麥克風裝置 ID）只留在本機，不匯出。
+  // [自訂] L-74：'selectedMic'（麥克風裝置 ID）只留在本機，不匯出。
   'shortcutHandsFree',
   'shortcutToggleAi',
   'shortcutKey',
@@ -73,6 +73,10 @@ export function historyToCsv(records: HistoryRecord[]) {
     'promptSummary',
     'styleSummary',
   ]
+  const includeConversion = records.some((record) => record.historyTextConversion)
+  if (includeConversion) {
+    headers.push('historyTextConvertedAt', 'historyTextConversionReason', 'historyTextConversionFields')
+  }
 
   const lines = records.map((record) => [
     record.id,
@@ -86,6 +90,11 @@ export function historyToCsv(records: HistoryRecord[]) {
     record.promptPresetName || '',
     record.promptSummary || '',
     record.styleSummary || '',
+    ...(includeConversion ? [
+      record.historyTextConversion?.convertedAt,
+      record.historyTextConversion?.reason,
+      record.historyTextConversion?.fields.join(' '),
+    ] : []),
   ].map(escapeCsv).join(','))
 
   return [headers.join(','), ...lines].join('\n')

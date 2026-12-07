@@ -13,7 +13,7 @@ use std::os::windows::process::CommandExt;
 static LOG_FILE: Mutex<Option<std::fs::File>> = Mutex::new(None);
 
 const MAX_LOG_SIZE: u64 = 5 * 1024 * 1024;
-// [自訂] REV9：總量上限包含目前及舊版日誌。一般用量仍依設定天數保留。
+// [自訂] 總量上限包含目前及舊版日誌。一般用量仍依設定天數保留。
 const MAX_TOTAL_LOG_SIZE: u64 = 512 * 1024 * 1024;
 const CURRENT_LOG: &str = "sayit.log";
 
@@ -38,7 +38,7 @@ fn rotation_id(name: &str) -> Option<(Option<chrono::NaiveDate>, u32)> {
         .then_some((Some(day), sequence))
 }
 
-// [自訂] REV9：清理、預覽、匯出及檢視採同一個名單，依新到舊排序。
+// [自訂] 清理、預覽、匯出及檢視採同一個名單，依新到舊排序。
 pub(super) fn rotated_logs(dir: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut logs: Vec<_> = entries.flatten().filter_map(|entry| {
@@ -198,7 +198,7 @@ fn trim_logs(dir: &Path, file: &mut Option<std::fs::File>, cutoff: chrono::DateT
     for path in log_paths(dir) {
         let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
         if let Some((Some(day), _)) = rotation_id(name) {
-            // [自訂] REV9：比截止日新的封存整檔保留，只需逐行檢查邊界日。
+            // [自訂] 比截止日新的封存整檔保留，只需逐行檢查邊界日。
             if day > cutoff_day {
                 continue;
             }
@@ -661,8 +661,8 @@ pub fn get_client_runtime_info(_storage: State<Storage>) -> Result<ClientRuntime
 /// 系統**顯示語言**，返回前端 `Locale` 用的標籤（`zh-CN` / `en`）。
 ///
 /// 前端 `ui.language = 'auto'` 時靠這個定語言。刻意不讓前端用
-/// `navigator.language` 自己判：那個跟的是 WebView 的語言，與托盤用的
-/// `GetUserDefaultUILanguage` 可能給出不同結論，會出現「托盤中文、介面英文」。
+/// `navigator.language` 自己判：那個跟的是 WebView 的語言，與系統匣用的
+/// `GetUserDefaultUILanguage` 可能給出不同結論，會出現「系統匣中文、介面英文」。
 /// 判定只保留一處（`locale::system_ui_lang`），兩邊都問它。
 #[tauri::command]
 pub fn get_system_ui_language() -> String {
@@ -840,7 +840,7 @@ fn emit_update_progress(app: &AppHandle, downloaded: u64, total: u64, status: &s
 }
 
 /// 下載更新安裝包到臨時目錄，下載過程中透過 update-download-progress 事件上報真實位元組進度。
-/// sha512（manifest 裡的 Base64）必須有，落盤後校驗，不透過直接刪掉並報錯。
+/// sha512（manifest 裡的 Base64）必須有，落盤後校驗，不通過直接刪掉並報錯。
 /// 下載地址必須與伺服器設定或官方地址同源（net_policy::update_url_allowed）。
 #[tauri::command]
 pub async fn download_update(
@@ -1726,7 +1726,7 @@ mod resume_download_tests {
     }
 }
 
-/// macOS 更新指令碼端到端：用兩個 ad-hoc 簽名的假 .app 真跑一遍「解壓 → 驗籤 → 替換」。
+/// macOS 更新指令碼端到端：用兩個 ad-hoc 簽名的假 .app 真跑一遍「解壓 → 驗簽 → 替換」。
 /// 路徑裡故意帶空格和單引號，釘住 sh_quote。
 #[cfg(all(test, target_os = "macos"))]
 mod macos_installer_tests {

@@ -1,0 +1,26 @@
+# 路徑	SHA-256	人工覆核結果
+client/src-tauri/icons/128x128.png	6b95226995d5b801e01baaf9d23620824f29b10e66693ddf46352da368240586	應用程式圖示：目視圖案及可見字樣，未見簡體字。
+client/src-tauri/icons/128x128@2x.png	e84c1c0ac4da83dddbe593e0b97921292ef8e029dc353fc8e5d9e8bfb939a465	應用程式圖示：目視圖案及可見字樣，未見簡體字。
+client/src-tauri/icons/32x32.png	c1b70500a2cad6d703bef84025596906f1a6ba5b5e792cbafcfb2618eeb2f6c8	應用程式圖示：目視圖案及可見字樣，未見簡體字。
+client/src-tauri/icons/icon.icns	30f92b947f214c01e71e285361734d07bd71d763f6eb7cdedceea99c4dd8ec9f	macOS 應用程式圖示：10 個影格逐一目視，未見簡體字。
+client/src-tauri/icons/icon.ico	d514a6dc627976ea799265eea63e3c3ebbb0be2fe4e68a01e5d82231c3b30673	Windows 應用程式圖示：8 個影格逐一目視，未見簡體字。
+client/src-tauri/icons/icon.png	e84c1c0ac4da83dddbe593e0b97921292ef8e029dc353fc8e5d9e8bfb939a465	應用程式圖示：目視圖案及可見字樣，未見簡體字。
+client/src-tauri/icons/nsis-header.bmp	bbdaed898f4870e09f24d71490268ae8f9fdecc4dd6a44bc883a701087c0d306	Windows 安裝程式頁首圖：目視圖案與可見字樣，未見簡體字。
+client/src-tauri/icons/nsis-sidebar.bmp	4cd4c1d488f666eee23091551519b5a7e34f0d04807d9051202fd541d7eb1f5b	Windows 安裝程式側欄圖：目視圖案與可見字樣，未見簡體字。
+client/src-tauri/icons/tray-16.png	c62968bff724ea848bb0aff1aea0cc920d4401a26279f3b3948ca3dec001fc4a	系統匣圖示：目視圖案及可見字樣，未見簡體字。
+client/src-tauri/icons/tray-20.png	8cfee7427200231292c58d29173e22d5b4168c1117aca35cb12794fb135e0ca7	系統匣圖示：目視圖案及可見字樣，未見簡體字。
+client/src-tauri/icons/tray-24.png	15531a99273ad640240d0ab1fbf4cfa49189aa02428a51e27da2a04b49caa918	系統匣圖示：目視圖案及可見字樣，未見簡體字。
+client/src-tauri/icons/tray-32.png	b2f1869106db19a5a6fd9efb23a8ab2d9d788613123e75230ffc03ce2f503527	系統匣圖示：目視圖案及可見字樣，未見簡體字。
+client/src-tauri/icons/tray-template.png	bf3cdf1b19a78d8f3a985e8b26afe5c005d3331019623954cf7c9827347c6022	系統匣圖示：目視圖案及可見字樣，未見簡體字。
+client/src/assets/app-icon-28.png	32e9bfc1174abfb8d3e85d68048b8960e591c8e6c566488fab18ccadb167396e	應用程式圖示：目視圖案及可見字樣，未見簡體字。
+client/src/assets/app-icon-28@2x.png	565d52f6b73e7f1dbda359c7380293b0ff0dc32a037719969add987bf22585e3	應用程式圖示：目視圖案及可見字樣，未見簡體字。
+client/src/assets/banner-static.svg	401aa072a29a2aaaeb83b53dd45ebc0f061142bde458c0d4541d7371dc354b8e	靜態品牌橫幅：實際渲染後檢查可見字樣及轉成路徑的圖形，未見簡體字。
+client/src/assets/banner.svg	078fb11127562e6ccfafeda5b475c976cc3ce8c1c405521acd0f1c4d14c3432e	品牌橫幅：實際渲染後檢查可見字樣及轉成路徑的圖形，未見簡體字。
+client/src/assets/ico-frame-48x48.png	d39084479be6191ebbadab76c6838e5170bd8b0d8c045d84abb09ca70f6420ba	48 × 48 圖示影格：目視圖案及可見字樣，未見簡體字。
+client/src/assets/icon-128.png	6b95226995d5b801e01baaf9d23620824f29b10e66693ddf46352da368240586	應用程式圖示：目視圖案及可見字樣，未見簡體字。
+docs/images/banner.svg	078fb11127562e6ccfafeda5b475c976cc3ce8c1c405521acd0f1c4d14c3432e	品牌橫幅：實際渲染後檢查可見字樣及轉成路徑的圖形，未見簡體字。
+docs/images/readme/ai-cleanup-en.png	ca0d30c67c3c92bfae83091c83006e8ac6f3073291ad159fc2d07d5d5e1869d2	上游 AI 整理舊截圖：英文介面的預設組合、應用程式規則及開啟狀態已目視，未見簡體字。本 fork 的 AI 整理預設關閉。
+docs/images/readme/appearance-en.png	9d1b6caa35b90753d2247932f02ac7228a7cc205a0a7d71144a9913d76dc1058	上游外觀舊截圖：英文介面的主題、即時字幕與預覽已目視，未見簡體字。畫面顯示雲端即時字幕已開啟，本 fork 的即時字幕預設關閉。
+docs/images/readme/home-en.png	f2dc38c0b0bd38e70c8846655e365538095d0e5466829b8662514650ecdfdfe1	上游首頁舊截圖：英文介面的統計、捷徑及回饋區已目視，未見簡體字。
+docs/images/readme/icon.png	6b95226995d5b801e01baaf9d23620824f29b10e66693ddf46352da368240586	README 品牌圖示：目視圖案及可見字樣，未見簡體字。
+docs/images/readme/voice-engine-en.png	67d967bfdf80066d78311a6ce923e523c67cf5a0c8930e7bf166053c47d55d09	上游辨識引擎舊截圖：英文介面顯示本機、雲端 API 與伺服器模式，未見簡體字。本 fork 只提供本機辨識。

@@ -227,7 +227,7 @@ export function getClientRuntimeInfo() {
  *
  * 與 `getClientRuntimeInfo().systemLocale` 不是一回事：那個是**區域格式**
  * （日期貨幣怎麼寫），診斷用；這個是 Windows 介面本身的語言，決定介面語言。
- * 判定只在 Rust 一處（`locale::system_ui_lang`），托盤和介面才不會各說一套。
+ * 判定只在 Rust 一處（`locale::system_ui_lang`），系統匣和介面才不會各說一套。
  */
 export function getSystemUiLanguage() {
   return invoke<string>('get_system_ui_language')
@@ -255,7 +255,7 @@ export function appendDebugLog(payload: unknown) {
 
 // ─── Store ───
 
-// [自訂] REV9：同一 WebView 未 await 的設定呼叫也依送出順序進入原生佇列。
+// [自訂] 同一 WebView 未 await 的設定呼叫也依送出順序進入原生佇列。
 const pendingSettings = new Map<string, Promise<void>>()
 
 function queueSetting<T>(key: string, invokeSetting: () => Promise<T>): Promise<T> {
@@ -437,16 +437,16 @@ export function verifyUpdatePackage(filePath: string, sha512?: string | null) {
 // ─── Tray ───
 
 /**
- * 把托盤右鍵選單裡「AI 整理」那一項刷成給定狀態（文字上的開/關 + 狀態圖示）。
+ * 把系統匣右鍵選單裡「AI 整理」那一項刷成給定狀態（文字上的開/關 + 狀態圖示）。
  *
- * 托盤選單只在啟動時建一次（Tauri v2 沒有「選單即將彈出」的鉤子），
+ * 系統匣選單只在啟動時建一次（Tauri v2 沒有「選單即將彈出」的鉤子），
  * 所以介面裡每次切開關都要主動回寫，否則右鍵看到的是上一次的狀態。
  */
 export function setTrayAiEnabled(enabled: boolean) {
   return invoke<void>('set_tray_ai_enabled', { enabled }).catch(() => { })
 }
 
-/** 托盤右鍵切換了「AI 整理」（Rust 已落庫，payload 是切換後的值）。 */
+/** 系統匣右鍵切換了「AI 整理」（Rust 已落庫，payload 是切換後的值）。 */
 export function onAiCleanupChanged(cb: (enabled: boolean) => void) {
   const unlisten = listen<{ enabled?: boolean }>('ai-cleanup-changed', (event) => {
     cb(Boolean(event.payload?.enabled))

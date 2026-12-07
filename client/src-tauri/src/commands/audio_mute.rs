@@ -659,7 +659,7 @@ mod tests {
         );
     }
 
-    /// [自訂] F14 PR-C：Windows 簡體與正體系統的路由字首都要去掉（簡體以 Unicode 跳脫保存）。
+    /// [自訂] Windows 簡體與正體系統的路由字首都要去掉（簡體以 Unicode 跳脫保存）。
     #[test]
     fn simplified_and_traditional_route_prefixes_are_removed() {
         for label in [

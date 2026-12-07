@@ -87,7 +87,7 @@ MOUNTED=1
 rm -rf "$MNT/.fseventsd" 2>/dev/null || true
 detach_dmg
 /usr/bin/hdiutil convert -quiet "$WORK/rw.dmg" -format UDZO -ov -o "$OUT/$DMG_NAME"
-# ad-hoc 時不籤 dmg：dmg 本身不需要簽名，要緊的是裡面的 .app
+# ad-hoc 時不簽 dmg：dmg 本身不需要簽名，要緊的是裡面的 .app
 if [ "$APPLE_SIGNING_IDENTITY" != "-" ]; then
   /usr/bin/codesign --force --sign "$APPLE_SIGNING_IDENTITY" "$OUT/$DMG_NAME"
   /usr/bin/codesign --verify "$OUT/$DMG_NAME"

@@ -179,7 +179,7 @@ fn occurrence_cutoff(occurrence: &str) -> Option<String> {
     Some(cutoff.format("%Y-%m-%d %H:%M:%S").to_string())
 }
 
-// [自訂] REV9：輪替檔增加後逐檔統計，記憶體只保留需要顯示的最新事件。
+// [自訂] 輪替檔增加後逐檔統計，記憶體只保留需要顯示的最新事件。
 fn scan_log_entries(dir: &std::path::Path, cutoff: Option<&str>, mut visit: impl FnMut(TimelineEntry)) -> (usize, usize) {
     let mut total = 0;
     let mut files_scanned = 0;
@@ -474,7 +474,7 @@ mod raw_upload_tests {
 }
 
 fn build_diagnostics_zip(req: DiagnosticsZipRequest) -> Result<String, String> {
-    // [自訂] REV9：封裝在工作執行緒執行，序列化建立與刪除前一份診斷包。
+    // [自訂] 封裝在工作執行緒執行，序列化建立與刪除前一份診斷包。
     let mut built = ZIP_BUILD.lock().unwrap_or_else(|error| error.into_inner());
     *built = true;
     let diag_dir = diagnostics_dir();
@@ -483,10 +483,10 @@ fn build_diagnostics_zip(req: DiagnosticsZipRequest) -> Result<String, String> {
     purge_diagnostics_zips();
 
     let ts = chrono::Local::now().format("%Y%m%d-%H%M%S");
-    // [自訂] REV9：前一份被清除後，尚未關閉的另存對話框不會指向新請求的包。
+    // [自訂] 前一份被清除後，尚未關閉的另存對話框不會指向新請求的包。
     let stem = format!("diagnostics-{ts}-{}", uuid::Uuid::new_v4());
     let zip_path = diag_dir.join(format!("{stem}.zip"));
-    // [自訂] SCAN1-7（L-77）：先寫成暫存檔，完整寫完才改名成 .zip；中途出錯就刪掉暫存檔，不留半個包。
+    // [自訂] L-77：先寫成暫存檔，完整寫完才改名成 .zip；中途出錯就刪掉暫存檔，不留半個包。
     let partial_path = diag_dir.join(format!("{stem}.zip.partial"));
     let identity = super::diag_redact::Identity::current();
     publish_diagnostics_zip(&partial_path, &zip_path, |path| write_diagnostics_zip(path, &req, &log_dir(), &identity))?;
@@ -507,7 +507,7 @@ fn publish_diagnostics_zip(
     result
 }
 
-/// [自訂] SCAN1-7：刪除暫存檔；刪不掉只記錄錯誤，不記包的內容。
+/// [自訂] 刪除暫存檔；刪不掉只記錄錯誤，不記包的內容。
 fn remove_partial_zip(path: &std::path::Path) {
     if let Err(e) = std::fs::remove_file(path) {
         if e.kind() != std::io::ErrorKind::NotFound {
@@ -550,12 +550,12 @@ fn write_diagnostics_zip(
     write_deflated_entry(&mut zip, "settings.json", json.as_bytes())?;
 
     // 3. 日誌檔案
-    // [自訂] SCAN1-5（L-75）：原始日誌也依使用者選的問題時段過濾，和預覽一致；
+    // [自訂] L-75：原始日誌也依使用者選的問題時段過濾，和預覽一致；
     // 原本是逐位元組收錄全部日誌（含更早的路徑與事件）。時段外的檔案整個不放。
     let cutoff = occurrence_cutoff(&req.issue_occurrence);
     for path in log_paths(log_d) {
         if let Some(filename) = path.file_name().and_then(|name| name.to_str()) {
-            // REV1：用 lossy 讀取，非 UTF-8 的日誌也照樣依時段過濾，不會整份略過。
+            // 用 lossy 讀取，非 UTF-8 的日誌也照樣依時段過濾，不會整份略過。
             if let Ok(bytes) = std::fs::read(&path) {
                 let content = String::from_utf8_lossy(&bytes);
                 let kept = filter_raw_log_since(&content, cutoff.as_deref());
@@ -625,7 +625,7 @@ fn unique_image_name(name: String, reserved: &HashSet<String>, used: &mut HashSe
     }
 }
 
-/// REV1：取出行首 `[時間戳]`（允許多個前導 `[`）；不是數字開頭就視為沒有時間戳。
+/// 取出行首 `[時間戳]`（允許多個前導 `[`）；不是數字開頭就視為沒有時間戳。
 fn leading_timestamp(line: &str) -> Option<&str> {
     let line = line.trim();
     if !line.starts_with('[') {
@@ -639,7 +639,7 @@ fn leading_timestamp(line: &str) -> Option<&str> {
     Some(ts)
 }
 
-/// [自訂] SCAN1-5：只保留時間戳 >= cutoff 的日誌行。沒有時間戳的續行（例如多行錯誤）
+/// [自訂] 只保留時間戳 >= cutoff 的日誌行。沒有時間戳的續行（例如多行錯誤）
 /// 跟隨上一個有時間戳的行；檔案開頭沒有時間戳的行一律不收。cutoff 為 None（不限時段）時全收。
 pub(super) fn filter_raw_log_since(content: &str, cutoff: Option<&str>) -> String {
     let Some(cutoff) = cutoff else {
@@ -648,7 +648,7 @@ pub(super) fn filter_raw_log_since(content: &str, cutoff: Option<&str>) -> Strin
     let mut out = String::new();
     let mut keep = false;
     for line in content.lines() {
-        // REV1：只要行首有時間戳就依它判斷（不要求後面有 [LEVEL]），避免格式不同的舊行沿用前一行的結果。
+        // 只要行首有時間戳就依它判斷（不要求後面有 [LEVEL]），避免格式不同的舊行沿用前一行的結果。
         if let Some(ts) = leading_timestamp(line) {
             keep = ts >= cutoff;
         }
@@ -699,7 +699,7 @@ pub fn read_diagnostics_zip_bytes(path: String) -> Result<tauri::ipc::Response, 
 }
 
 /// [自訂] S45：刪除診斷目錄裡所有 .zip（取消另存、產生失敗、上傳停用、上次異常結束都會留下）。
-// [自訂] REV9：序列化建立與刪除診斷包。[自訂] SC-62：值表示本次執行已建立過診斷包。
+// [自訂] 序列化建立與刪除診斷包。[自訂] SC-62：值表示本次執行已建立過診斷包。
 static ZIP_BUILD: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
 
 fn purge_diagnostics_zips() {
@@ -712,7 +712,7 @@ fn purge_zips_in(dir: &std::path::Path) {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        // [自訂] SCAN1-7：一併清掉中途失敗留下的 .partial 暫存檔。
+        // [自訂] 一併清掉中途失敗留下的 .partial 暫存檔。
         if path.is_file() && crate::path_guard::has_extension(&path, &["zip", "partial"]) {
             let _ = std::fs::remove_file(&path);
         }
@@ -761,7 +761,7 @@ pub fn copy_diagnostics_zip(source: String, destination: String) -> Result<(), S
 pub fn read_log_file(log_type: String) -> Result<Option<String>, String> {
     let log_d = log_dir();
 
-    // [自訂] REV9：舊版檢視器的 1～3 代表最近三個輪替檔案。
+    // [自訂] 舊版檢視器的 1～3 代表最近三個輪替檔案。
     let path = match log_type.as_str() {
         "1" | "2" | "3" => {
             let index = log_type.parse::<usize>().map_err(|error| error.to_string())? - 1;
@@ -920,7 +920,7 @@ mod sc59_redaction_tests {
 
 #[cfg(test)]
 mod scan1_log_filter_tests {
-    // [自訂] SCAN1-5（L-75）
+    // [自訂] L-75
     use super::filter_raw_log_since;
 
     #[test]

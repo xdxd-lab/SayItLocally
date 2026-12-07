@@ -1,6 +1,6 @@
 //! 介面語言：系統顯示語言讀取 + `ui.language` 偏好解析。
 //!
-//! 為什麼這件事必須有 Rust 側的一份：**托盤選單是原生選單、在 Rust 建**
+//! 為什麼這件事必須有 Rust 側的一份：**系統匣選單是原生選單、在 Rust 建**
 //! （commands/tray.rs 的 build_tray），要它開機就是正確語言，就不能等前端起來再告訴它。
 //!
 //! 為什麼不加 `sys-locale` 依賴：`Win32_Globalization` 已經在 Cargo.toml 的

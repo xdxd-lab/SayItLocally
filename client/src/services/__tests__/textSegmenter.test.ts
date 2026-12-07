@@ -40,6 +40,13 @@ describe('segmentAsrText', () => {
 
 // [自訂] SC-67：辨識輸出已轉成台灣正體，分段詞的正體寫法也要觸發分段。
 describe('segmentAsrText：正體輸入', () => {
+  it('遇到「嗯，我發現」時依前段長度決定是否分段', () => {
+    const lead = '前'.repeat(59) + '。'
+    const next = '嗯，我發現這一段還有問題要確認。'
+    expect(segmentAsrText(lead + next)).toBe(`${lead}\n\n${next}`)
+    expect(segmentAsrText(lead.slice(1) + next)).toBe(lead.slice(1) + next)
+  })
+
   it('正體的話題轉換詞與簡體一樣分段', () => {
     const lead = '今天我們先把登入頁面的錯誤修好然後推到測試環境讓大家確認一下。'
     for (const shift of ['還有就是', '接下來', '最後就是', '總的來說', '第二個']) {
@@ -49,7 +56,7 @@ describe('segmentAsrText：正體輸入', () => {
   })
 })
 
-// [自訂] F14 PR-C：舊文字或未經轉換的辨識結果可能是簡體；簡體寫法以 Unicode 跳脫保存。
+// [自訂] 舊文字或未經轉換的辨識結果可能是簡體；簡體寫法以 Unicode 跳脫保存。
 describe('segmentAsrText：簡體輸入', () => {
   it('簡體的話題轉換詞照樣分段', () => {
     const lead = '今天我們先把登入頁面的錯誤修好然後推到測試環境讓大家確認一下。'

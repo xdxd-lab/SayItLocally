@@ -56,7 +56,7 @@ describe('context-aware writing prompt', () => {
     expect(normalizeContextSelectionEditPrompt('我的自定義 Prompt')).toBe('我的自定義 Prompt')
   })
 
-  // [自訂] F14 PR-C：匯入改正體前的設定時，兩版簡體內建 Prompt 也要升級（原文以跳脫存在 fixture）。
+  // [自訂] 匯入改正體前的設定時，兩版簡體內建 Prompt 也要升級（原文以跳脫存在 fixture）。
   it('upgrades the two previous Simplified built-in prompts', () => {
     for (const legacy of [legacySimplified.current, legacySimplified.legacy]) {
       expect(normalizeContextSelectionEditPrompt(legacy)).toBe(CONTEXT_SELECTION_EDIT_PROMPT)

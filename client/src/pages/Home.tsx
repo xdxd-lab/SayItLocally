@@ -43,7 +43,7 @@ export default function Home() {
     const loadStats = () => getStats().then(setStats)
     void loadStats()
     // 累計統計由 Rust 在寫入/刪除歷史記錄的同一事務裡更新，事件在寫完之後才發，
-    // 收到時讀到的就是新值。以前只在掛載時讀一次：主視窗停在首頁、或從托盤重新開啟
+    // 收到時讀到的就是新值。以前只在掛載時讀一次：主視窗停在首頁、或從系統匣重新開啟
     // （頁面不會重新掛載）時，口述完數字一直不動，要切走再切回來才更新。
     const unlistenHistory = listen('history-updated', () => { void loadStats() })
 

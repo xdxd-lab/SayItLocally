@@ -71,6 +71,18 @@ jobs:
           npm --version
           cmake --version | head -1
 
+      - name: Check Traditional Chinese in tracked files
+        id: zh_scan
+        working-directory: src/client/src-tauri
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --no-default-features --manifest-path ../../tools/zh-crosstest/Cargo.toml \
+            --bin zh-scan-convert --target-dir "$RUNNER_TEMP/zh-scan"
+          cd ../..
+          converter="$RUNNER_TEMP/zh-scan/release/zh-scan-convert"
+          python3 tools/zh-scan/test_scan.py "$converter"
+          python3 tools/zh-scan/scan.py --converter "$converter"
+
       - name: Build the frontend
         working-directory: src/client
         run: |
@@ -165,8 +177,8 @@ jobs:
       # Runs after the smoke step so its result stays visible; a failure here is
       # reported on this step without hiding the smoke result above.
       - name: Run all Rust tests
-        # SC-68：前面的煙霧測試或 Breeze 步驟失敗時照樣執行，只有取消時不跑。
-        if: ${{ !cancelled() }}
+        # 煙霧測試或 Breeze 失敗後照樣執行，前提是文字掃描已通過。
+        if: ${{ !cancelled() && steps.zh_scan.outcome == 'success' }}
         working-directory: src/client/src-tauri
         continue-on-error: true
         run: |
