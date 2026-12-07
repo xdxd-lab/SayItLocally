@@ -38,7 +38,9 @@
       "msi"
     ],
     "resources": {
-      "resources/*": "resources/"
+      "resources/*": "resources/",
+      "../../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
+      "../../licenses/": "licenses/"
     },
     "icon": [
       "icons/icon.ico",
