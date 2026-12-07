@@ -103,3 +103,9 @@
 - Vitest 共 757 項，740 通過，17 項失敗與 [既有清單](vitest-known-failures-17.txt) 同名，未處理的 Promise 拒絕事件為 0。
 - L-103 仍有 7 筆 Dependabot 警示開啟（#81、#80、#79、#45、#44、#16、#15）。SC-77 已逐筆記錄受影響路徑，鎖檔尚未更新。官方來源的套件下載尚未取得擁有者同意。待同意後優先處理 cookie 0.18.3 與 React Router 7.18.3，minimatch 和 glib 分開驗證。
 - 本輪未跑 `cloud-smoke`，也未建置或開啟 App。等擁有者安裝 LuLu 並通知後，再於 Apple Silicon macOS 建置與實測 v0.1.0，核對錄音辨識、ZIP／WebDAV 還原、實際 CDN 轉址與外連，以及 `.app` 所附的第三方授權資源。遠端 `origin` 的 `refs/tags/v0.1.0` 已指向 `e9f0859`，不得覆寫。實機驗收通過後先決定新的 fork 專屬版本標籤，取得發佈授權後再建立。
+
+## 2026-12-08 合併後補記
+
+- [PR #42](https://github.com/xdxd-lab/SayItLocally/pull/42) 已合併至 `hardening/local-only`，合併提交 `604a556228893423d599e2ee5eaaec6fdfbe4866`。本機只保留單一工作樹、預設分支、`main` 及不得推送或合併的 `backup/pre-rewrite-2026-11-20`；已併入的開發分支已清理。未建立標籤或 Release。
+- 合併後的唯讀 GitHub API 查詢顯示 Dependabot 由先前 7 筆增為 11 筆開啟警示：critical 1、high 3、medium 7。新增 #82、#84、#85 涉及 ESLint 開發依賴 `cross-spawn` 7.0.6；#83 涉及同一開發鏈的 `minimatch` 10.2.5。四筆均於合併後約 10 秒建立，`client/package-lock.json` 在 PR #42 前後沒有變動；不能因此將新警示歸因於本次程式變更。詳細版本、適用範圍與優先順序見 [L-103 合併後補記](../security/leak-register.md)。
+- 前述「7 筆」是合併前快照，現以 11 筆為準。優先評估 `cross-spawn` 7.1.1 與仍用於路由比對的 React Router 修正版；`minimatch` 的兩筆警示同時解除須達 11.0.8 或更新。所有警示仍開啟，官方套件下載同意尚未收到，未執行依賴更新。
