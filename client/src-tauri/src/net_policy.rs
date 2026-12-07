@@ -87,7 +87,7 @@ pub fn update_url_allowed(download_url: &str, configured_backend: &str) -> bool 
 ///
 /// 位址必須是 http(s)，主機必須**正好**是 127.0.0.1、localhost 或 ::1（以解析後的主機判斷，
 /// 不用字串比對，所以 `http://127.0.0.1@evil.example`、`http://127.0.0.1.evil.example` 都不會過）。
-/// 不允許帳號密碼段。這是 Rust 端的強制檢查，前端預設值、托盤、快捷鍵、匯入都改不掉它。
+/// 不允許帳號密碼段。這是 Rust 端的強制檢查，前端預設值、系統匣、快捷鍵、匯入都改不掉它。
 pub fn is_loopback_ollama_url(api_url: &str) -> bool {
     let Some(url) = parse(api_url) else {
         return false;

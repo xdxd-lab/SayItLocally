@@ -661,8 +661,8 @@ pub fn get_client_runtime_info(_storage: State<Storage>) -> Result<ClientRuntime
 /// 系統**顯示語言**，返回前端 `Locale` 用的標籤（`zh-CN` / `en`）。
 ///
 /// 前端 `ui.language = 'auto'` 時靠這個定語言。刻意不讓前端用
-/// `navigator.language` 自己判：那個跟的是 WebView 的語言，與托盤用的
-/// `GetUserDefaultUILanguage` 可能給出不同結論，會出現「托盤中文、介面英文」。
+/// `navigator.language` 自己判：那個跟的是 WebView 的語言，與系統匣用的
+/// `GetUserDefaultUILanguage` 可能給出不同結論，會出現「系統匣中文、介面英文」。
 /// 判定只保留一處（`locale::system_ui_lang`），兩邊都問它。
 #[tauri::command]
 pub fn get_system_ui_language() -> String {

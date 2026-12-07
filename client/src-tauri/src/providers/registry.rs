@@ -12,7 +12,7 @@ use crate::error_protocol;
 ///
 /// provider 必須是 "ollama"，且 api_url 的主機必須是 127.0.0.1、localhost 或 ::1
 /// （見 net_policy::is_loopback_ollama_url）。其餘一律拒絕，不發出任何連線。
-/// 另外保留 DeepSeek 黑名單作為額外防線。前端預設值、托盤／快捷鍵的 AI 開關、
+/// 另外保留 DeepSeek 黑名單作為額外防線。前端預設值、系統匣／快捷鍵的 AI 開關、
 /// 匯入設定都繞不過這一關。
 fn ensure_local_ollama_only(provider: &str, api_url: &str) -> Result<(), String> {
     if provider != "ollama" {

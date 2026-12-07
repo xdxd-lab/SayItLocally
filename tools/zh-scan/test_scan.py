@@ -25,13 +25,15 @@ class ScanTest(unittest.TestCase):
             images = config / "images.tsv"
             images.touch()
             sample = root / "sample.txt"
-            traditional = "只有里長、鄰里、于先生。通過、拷貝、複製、游標、台灣。\n"
+            traditional = ("只有里長、鄰里、于先生。通過、拷貝、複製、游標、台灣。"
+                           "上游的系統匣。散布、干擾、克制、強制、核准、占用、獨占。\n")
             sample.write_text(traditional, encoding="utf-8")
             self.git(root, "add", ".")
             self.check_scan(root, 0)
 
             for candidate, rule in (("\u8fd9", "cp950"), ("\u540e天", "s2twp"), ("\u677e鍵", "fixed"),
-                                    ("卡\u91cc", "fixed"), ("SINGLE_KEY_TABLE \u91cc", "fixed")):
+                                    ("卡\u91cc", "fixed"), ("SINGLE_KEY_TABLE \u91cc", "fixed"),
+                                    ("\u6258盤", "fixed")):
                 with self.subTest(candidate=candidate, rule=rule):
                     sample.write_text(traditional + candidate + "\n", encoding="utf-8")
                     self.check_scan(root, 1, f"sample.txt:2: {rule}:")

@@ -215,7 +215,7 @@ fn prepare_main_window(app: &tauri::AppHandle, main_window: &tauri::WebviewWindo
                 let controller = webview.controller();
                 let Ok(core) = controller.CoreWebView2() else { return };
                 // 主窗網頁程序崩潰後自動過載。錄音、連線、插字排程都跑在這個程序裡，
-                // 它一退出就是「托盤還在、熱鍵全沒反應、沒有任何提示」，以前只能重啟 SayItLocally。
+                // 它一退出就是「系統匣還在、熱鍵全沒反應、沒有任何提示」，以前只能重啟 SayItLocally。
                 // 只處理「已退出」：「無響應」只記日誌，匯出大量歷史這類長任務也會短暫無響應，
                 // 那時過載會把使用者正在做的事打斷。5 分鐘內超過 3 次就不再過載，免得反覆崩潰時死迴圈。
                 // 和證書處理器掛在同一次 with_webview 裡：單獨再調一次 with_webview 時
@@ -305,7 +305,7 @@ fn second_launch_should_stay_hidden(args: &[String]) -> bool {
 }
 
 /// 主窗 webview 建不起來時（`failed to create webview ... 0x80070057`），視窗物件沒了，
-/// 托盤和懸浮窗還在，但錄音、連線全在主窗網頁裡 —— 使用者看到的是「熱鍵沒反應」，沒有任何提示。
+/// 系統匣和懸浮窗還在，但錄音、連線全在主窗網頁裡 —— 使用者看到的是「熱鍵沒反應」，沒有任何提示。
 /// 2026-10-12 開發期間撞到 7 次（多在 tauri dev 連續重啟時），正式版少見但一旦發生就是整個軟體失靈。
 ///
 /// 啟動 5 秒後查一次，壞了就按配置重建一次；重建後還壞就彈窗請使用者重啟。
@@ -381,7 +381,7 @@ fn recreate_main_window(app: &tauri::AppHandle, launched_minimized: bool) {
 
 fn notify_main_window_unavailable() {
     let zh = matches!(locale::system_ui_lang(), locale::Lang::ZhTw);
-    // mac 上沒有托盤、也不用右鍵：退出入口是螢幕頂部選單欄裡的 SayItLocally 圖示
+    // mac 上沒有系統匣、也不用右鍵：退出入口是螢幕頂部選單欄裡的 SayItLocally 圖示
     let text = match (zh, cfg!(target_os = "macos")) {
         (true, false) => "SayItLocally 的主視窗沒能啟動，語音輸入暫時無法使用。\n\n請在系統匣圖示上按右鍵結束 SayItLocally，再重新開啟。如果反覆出現，請在設定裡提交診斷。",
         (false, false) => "SayItLocally's main window failed to start, so voice input is unavailable for now.\n\nPlease quit SayItLocally from the tray icon and open it again. If this keeps happening, send a diagnostics report from Settings.",
@@ -723,7 +723,7 @@ fn main() {
 
             // 設定視窗圖示（用 ICO 檔案，包含多尺寸幀，Windows 自動選最合適的）
             // 並根據啟動方式決定是否顯示主視窗：
-            // 開機自啟會帶 --minimized 引數 → 保持隱藏，靜默停留在托盤
+            // 開機自啟會帶 --minimized 引數 → 保持隱藏，靜默停留在系統匣
             // 使用者手動開啟則正常顯示（視窗配置為 visible:false，需顯式 show）
             let launched_minimized = std::env::args().any(|arg| arg == "--minimized");
             // 自動更新安裝完成後，看門人程序會帶 --open-about 重新拉起本程式，
@@ -735,7 +735,7 @@ fn main() {
                 if !launched_minimized {
                     // show() 只清 SW_HIDE，不解除最小化（iconic）狀態：視窗若以
                     // 最小化狀態誕生，只 show 會停在 -32000 的停車位上，看起來"沒啟動"。
-                    // 托盤/單例項路徑都是 show + unminimize，這裡保持一致。
+                    // 系統匣/單例項路徑都是 show + unminimize，這裡保持一致。
                     window::show_main_window(&main_window);
                     log::info!(
                         "Main window shown (minimized={:?} visible={:?})",
@@ -754,7 +754,7 @@ fn main() {
             }
             spawn_main_window_watchdog(app.handle().clone(), launched_minimized);
 
-            // 托盤圖示 + 原生選單（macOS：選單欄圖示）
+            // 系統匣圖示 + 原生選單（macOS：選單欄圖示）
             commands::tray::build_tray(app.handle())?;
             // macOS 頂部選單欄裡的應用選單（中文 / 英文跟隨介面語言，帶 ⌘, 開啟設定）
             #[cfg(target_os = "macos")]
@@ -772,7 +772,7 @@ fn main() {
             }
 
             // 把首次 overlay WebView 的建立成本挪到啟動後的空閒時段。延遲執行避免與主窗
-            // 首屏、托盤和鍵盤鉤子爭搶啟動資源；使用者若在此之前已開始口述，預熱會看到
+            // 首屏、系統匣和鍵盤鉤子爭搶啟動資源；使用者若在此之前已開始口述，預熱會看到
             // overlay 已存在或正在顯示並安全跳過。
             {
                 let overlay_app = app.handle().clone();
@@ -1018,7 +1018,7 @@ fn main() {
             models::test_audio::get_test_audio_b64,
         ]))
         .on_window_event(|window, event| {
-            // 點選關閉按鈕時隱藏到托盤，而不是退出
+            // 點選關閉按鈕時隱藏到系統匣，而不是退出
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
                     api.prevent_close();

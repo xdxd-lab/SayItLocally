@@ -1,6 +1,6 @@
-//! 托盤（Windows）/ 選單欄（macOS）圖示和它的原生選單，外加 macOS 頂部的應用選單。
+//! 系統匣（Windows）/ 選單欄（macOS）圖示和它的原生選單，外加 macOS 頂部的應用選單。
 //!
-//! Windows 上曾經用一個預建立、隱藏的 WebView 視窗自繪托盤選單（為了繞開原生選單的
+//! Windows 上曾經用一個預建立、隱藏的 WebView 視窗自繪系統匣選單（為了繞開原生選單的
 //! 系統最小寬度、做出帶開關的樣式）。2026-10 去掉了：那個視窗常駐一個 WebView2 渲染程序，
 //! 只為一個三項選單，記憶體不值；還額外揹著 CSS 縮放、跨屏定位、失焦收起這些自己造的輪子。
 //! 現在兩個平台都用原生選單，別為了樣式再改回網頁選單（見 .kiro/decisions.md）。
@@ -9,7 +9,7 @@ use crate::storage::Storage;
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager};
 
-/// 托盤選單裡各項的控制代碼：「AI 整理」狀態變化時更新勾選，切換介面語言時改文字。
+/// 系統匣選單裡各項的控制代碼：「AI 整理」狀態變化時更新勾選，切換介面語言時改文字。
 pub struct TrayMenu {
     open_item: tauri::menu::MenuItem<tauri::Wry>,
     ai_item: tauri::menu::CheckMenuItem<tauri::Wry>,
@@ -82,7 +82,7 @@ fn tray_labels(storage: &Storage) -> TrayLabels {
 
 /// 系統匣選單文字（純函式，便於測試）。
 fn tray_labels_for(zh: bool, macos: bool) -> TrayLabels {
-    // mac 選單的慣例是「結束 SayItLocally」；Windows 托盤選單慣例只寫「結束」，與原來的網頁選單一致。
+    // mac 選單的慣例是「結束 SayItLocally」；Windows 系統匣選單慣例只寫「結束」，與原來的網頁選單一致。
     let quit = match (zh, macos) {
         (true, true) => "結束 SayItLocally",
         (true, false) => "結束",
@@ -96,14 +96,14 @@ fn tray_labels_for(zh: bool, macos: bool) -> TrayLabels {
     }
 }
 
-/// 主視窗裡切換「AI 整理」後，同步托盤選單的勾選（主視窗的開關已經負責落庫）。
+/// 主視窗裡切換「AI 整理」後，同步系統匣選單的勾選（主視窗的開關已經負責落庫）。
 #[tauri::command]
 pub fn set_tray_ai_enabled(app: AppHandle, enabled: bool) -> Result<(), String> {
     sync_ai_item(&app, enabled);
     Ok(())
 }
 
-/// 托盤裡切換 AI 整理：落庫並通知主視窗（主視窗 store 同步記憶體與錄音器快取）。
+/// 系統匣裡切換 AI 整理：落庫並通知主視窗（主視窗 store 同步記憶體與錄音器快取）。
 fn toggle_ai_enabled(app: &AppHandle, storage: &Storage) -> Result<bool, String> {
     let next = !current_ai_enabled(storage);
     storage
@@ -115,8 +115,8 @@ fn toggle_ai_enabled(app: &AppHandle, storage: &Storage) -> Result<bool, String>
     Ok(next)
 }
 
-/// 托盤圖示。Windows：由 256px 原圖直接生成的幾檔尺寸，按主窗所在螢幕的縮放比例選最接近
-/// 托盤槽位的那張，避免 256 → 32 → 系統實際尺寸的二次縮放（小圖做過輕微銳化）。
+/// 系統匣圖示。Windows：由 256px 原圖直接生成的幾檔尺寸，按主窗所在螢幕的縮放比例選最接近
+/// 系統匣槽位的那張，避免 256 → 32 → 系統實際尺寸的二次縮放（小圖做過輕微銳化）。
 #[cfg(not(target_os = "macos"))]
 fn tray_icon(app: &AppHandle) -> tauri::Result<tauri::image::Image<'static>> {
     let tray_scale = app
@@ -142,9 +142,9 @@ fn tray_icon(_app: &AppHandle) -> tauri::Result<tauri::image::Image<'static>> {
     tauri::image::Image::from_bytes(include_bytes!("../../icons/tray-template.png"))
 }
 
-/// 建托盤圖示和原生選單。
+/// 建系統匣圖示和原生選單。
 ///
-/// - Windows：左鍵開啟主視窗，右鍵彈選單（系統托盤的慣例）。
+/// - Windows：左鍵開啟主視窗，右鍵彈選單（系統匣的慣例）。
 /// - macOS：點一下就彈選單（選單欄圖示的慣例），開啟主視窗走選單第一項。
 pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     use tauri::menu::{CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder};
@@ -159,7 +159,7 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .build(app)?;
     let quit_builder = MenuItemBuilder::with_id(TRAY_QUIT, labels.quit);
     // mac 選單的慣例是在「退出」旁標出 ⌘Q（只在選單展開時生效，和頂部應用選單的 ⌘Q 不衝突）。
-    // Windows 托盤選單沒有這個慣例，標了反而像是全域性快捷鍵。
+    // Windows 系統匣選單沒有這個慣例，標了反而像是全域性快捷鍵。
     #[cfg(target_os = "macos")]
     let quit_builder = quit_builder.accelerator("CmdOrCtrl+Q");
     let quit = quit_builder.build(app)?;
@@ -353,7 +353,7 @@ pub fn install_macos_app_menu(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// 介面語言切換後重新整理原生選單：托盤選單（兩個平台），以及 mac 的頂部應用選單。
+/// 介面語言切換後重新整理原生選單：系統匣選單（兩個平台），以及 mac 的頂部應用選單。
 #[tauri::command]
 pub fn refresh_native_menus(app: AppHandle) {
     if let Some(menu) = app.try_state::<TrayMenu>() {

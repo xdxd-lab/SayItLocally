@@ -178,5 +178,65 @@
     "rule": "fixed",
     "line_sha256": "e56650d6ba5ea5047e7ce0f52f60dc91c8c88a8067ce2b271072b8baff49e5b5",
     "reason": "安全紀錄原文，逐字保留當時修正前的範例。"
+  },
+  {
+    "path": "security/README.md",
+    "rule": "fixed",
+    "line_sha256": "c8f89d287b961653068677ca51bde40bb8b3138b7d8ba6bc5cca6b1ffe81f23c",
+    "reason": "保留早期安全索引所記錄的操作入口。"
+  },
+  {
+    "path": "security/README.md",
+    "rule": "s2twp",
+    "line_sha256": "c8f89d287b961653068677ca51bde40bb8b3138b7d8ba6bc5cca6b1ffe81f23c",
+    "reason": "保留早期安全索引所記錄的操作入口。"
+  },
+  {
+    "path": "security/leak-register.md",
+    "rule": "fixed",
+    "line_sha256": "684370b625f6cf4480c70a5db24718367956b78543245186bbf4ea188f3c596c",
+    "reason": "保留 L-08 的原始設定與風險記錄。"
+  },
+  {
+    "path": "security/leak-register.md",
+    "rule": "s2twp",
+    "line_sha256": "684370b625f6cf4480c70a5db24718367956b78543245186bbf4ea188f3c596c",
+    "reason": "保留 L-08 的原始設定與風險記錄。"
+  },
+  {
+    "path": "security/leak-register.md",
+    "rule": "fixed",
+    "line_sha256": "17aeac6cb7f55d1870c2e97fd7c47c74167ee6ac042f8ffea8a6f60684027d19",
+    "reason": "保留 L-22 的原始操作入口記錄。"
+  },
+  {
+    "path": "security/leak-register.md",
+    "rule": "s2twp",
+    "line_sha256": "17aeac6cb7f55d1870c2e97fd7c47c74167ee6ac042f8ffea8a6f60684027d19",
+    "reason": "保留 L-22 的原始操作入口記錄。"
+  },
+  {
+    "path": "security/leak-register.md",
+    "rule": "fixed",
+    "line_sha256": "420e08aa61a8c854c926bea982486288823db1dea902e6225d3ee435a52859c0",
+    "reason": "保留 L-48 的原始防線缺口記錄。"
+  },
+  {
+    "path": "security/leak-register.md",
+    "rule": "s2twp",
+    "line_sha256": "420e08aa61a8c854c926bea982486288823db1dea902e6225d3ee435a52859c0",
+    "reason": "保留 L-48 的原始防線缺口記錄。"
+  },
+  {
+    "path": "security/scan-log.md",
+    "rule": "fixed",
+    "line_sha256": "f05878925723a31ab0dcfc14f945a6d37a953dc1517a096215f83a0036df4f31",
+    "reason": "保留 SC-66 引用修正前詞形的原始紀錄。"
+  },
+  {
+    "path": "security/scan-log.md",
+    "rule": "s2twp",
+    "line_sha256": "f05878925723a31ab0dcfc14f945a6d37a953dc1517a096215f83a0036df4f31",
+    "reason": "保留 SC-66 引用修正前詞形的原始紀錄。"
   }
 ]
