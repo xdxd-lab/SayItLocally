@@ -78,8 +78,8 @@ async function collectContext(
   const aiPromptAppend = await getSetting('aiPromptAppend', '') as string
 
   // ASR 信息
-  let asrProvider = ''
-  let asrModel = ''
+  let asrProvider: string
+  let asrModel: string
   if (workMode === 'cloud_api') {
     asrProvider = await getSetting('cloudAsr.provider', '') as string
     asrModel = await getSetting(`cloudAsr.${asrProvider}.model`, '') as string

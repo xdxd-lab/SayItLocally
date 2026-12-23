@@ -159,7 +159,7 @@ export async function submitAsrCorrection(
     return { ok: false, code: 'network', message: messageForCode('network') }
   }
 
-  let body: Record<string, unknown> = {}
+  let body: Record<string, unknown>
   try {
     body = (await response.json()) as Record<string, unknown>
   } catch {

@@ -79,7 +79,7 @@ export function useRecordingPlayback(audioFilePath?: string, initialDurationSec 
     return () => clearInterval(timer)
   }, [playing])
 
-  // 解除安裝時收攤：不 revoke 會攢一堆 blob URL
+  // 卸載時收攤：不 revoke 會攢一堆 blob URL
   useEffect(() => {
     return () => {
       releaseLease()

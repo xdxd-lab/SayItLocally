@@ -30,9 +30,9 @@ export default function App() {
   const [onboardingChecked, setOnboardingChecked] = useState(false)
   const navigate = useNavigate()
 
-  // 初始化 + 清理：必須只在掛載/解除安裝各執行一次。
+  // 初始化 + 清理：必須只在掛載／卸載各執行一次。
   // ⚠️ 依賴陣列務必保持為空 []！這裡的 cleanup() 會斷開 WebSocket，若把會變化的
-  // 值（如 react-router 的 navigate）放進依賴，effect 會反覆解除安裝重灌，導致
+  // 值（如 react-router 的 navigate）放進依賴，effect 會反覆卸載重掛，導致
   // 「連上→cleanup 斷連→重連」的死迴圈（連上幾秒就斷、從不發 start）。
   useEffect(() => {
     void initTheme()

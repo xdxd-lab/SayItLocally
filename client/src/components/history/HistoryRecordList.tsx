@@ -164,7 +164,7 @@ function HistoryItem({
   }, [onReprocess, reprocessing, record.id])
 
   // ── 編輯：自動儲存（失焦 / 離開頁面即存，無需按鈕）──
-  // 用 ref 儲存最新值，供失焦回撥與解除安裝清理讀取，避免閉包拿到舊值。
+  // 用 ref 儲存最新值，供失焦回撥與卸載清理讀取，避免閉包拿到舊值。
   const editTextRef = useRef('')
   const editingRef = useRef(false)
   const textRef = useRef(text)
@@ -179,7 +179,7 @@ function HistoryItem({
     setEditing(true)
   }, [text])
 
-  // 提交：僅當仍在編輯且內容有變化時寫回。冪等——重複呼叫（失焦後又解除安裝）不會重複儲存。
+  // 提交：僅當仍在編輯且內容有變化時寫回。冪等——重複呼叫（失焦後又卸載）不會重複儲存。
   const commitEdit = useCallback(async () => {
     if (!editingRef.current) return
     editingRef.current = false
@@ -189,13 +189,13 @@ function HistoryItem({
     await onEditRef.current(next)
   }, [])
 
-  // 取消：不儲存，直接退出（後續失焦/解除安裝因 editingRef=false 而跳過）。
+  // 取消：不儲存，直接退出（後續失焦/卸載因 editingRef=false 而跳過）。
   const cancelEdit = useCallback(() => {
     editingRef.current = false
     setEditing(false)
   }, [])
 
-  // 離開頁面（元件解除安裝）時若仍在編輯，自動儲存。
+  // 離開頁面（元件卸載）時若仍在編輯，自動儲存。
   useEffect(() => () => { void commitEdit() }, [commitEdit])
 
   const handleDownloadAudio = useCallback(async () => {

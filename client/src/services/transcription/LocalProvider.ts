@@ -32,7 +32,7 @@ export class LocalProvider extends BufferedProvider {
       return false
     }
 
-    let downloaded = false
+    let downloaded: boolean
     try {
       const models = await invoke<{ id: string; complete: boolean }[]>('list_downloaded_models')
       downloaded = models.some((m) => m.id === modelId && m.complete)
@@ -71,8 +71,8 @@ export class LocalProvider extends BufferedProvider {
     const startTime = performance.now()
 
     addRuntimeEvent('info', 'local', 'Local ASR started', { durationSec, runId })
-    let asrText = ''
-    let asrMs = 0
+    let asrText: string
+    let asrMs: number
 
     try {
       // [自訂] SC-62：四個設定原本逐一往返；改成一起送出，仍是停止時讀到的最新值。

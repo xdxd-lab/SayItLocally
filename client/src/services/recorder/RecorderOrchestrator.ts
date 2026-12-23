@@ -1503,7 +1503,7 @@ export class RecorderOrchestrator {
     const targetCapture = captureActiveInsertionTarget(undefined, {
       preserveExistingOnFailure: true,
     })
-    let activeAppContext: ActiveAppContext | null = null
+    let activeAppContext: ActiveAppContext | null
     let recordingContextFailed = false
     try {
       // AI is the only consumer of editor text. If cleanup is off, do not read the text even when
@@ -2329,7 +2329,6 @@ export class RecorderOrchestrator {
     const wallSec = context.wallTimeSec > 0 ? context.wallTimeSec : audioDur
     const promptResolution = context.promptResolution
     const appContext = context.appContext
-    let historyArtifact: { runId: number; recordId: string; audioFilePath?: string } | null = null
 
     addRuntimeEvent('info', 'recorder', 'Final result received', {
       runId,
@@ -2357,7 +2356,7 @@ export class RecorderOrchestrator {
       metadata: () => this.buildHistoryMetadata(promptResolution, appContext),
     })
     if (written.aborted) return
-    historyArtifact = written.artifact
+    const historyArtifact = written.artifact
 
     // 歷史已經落定；下面是 UI 與文本插入，那些必須歸當前代所有。
     if (!this.isRunCurrent(runId)) {
