@@ -109,3 +109,8 @@
 - [PR #42](https://github.com/xdxd-lab/SayItLocally/pull/42) 已合併至 `hardening/local-only`，合併提交 `604a556228893423d599e2ee5eaaec6fdfbe4866`。本機只保留單一工作樹、預設分支、`main` 及不得推送或合併的 `backup/pre-rewrite-2026-11-20`；已併入的開發分支已清理。未建立標籤或 Release。
 - 合併後的唯讀 GitHub API 查詢顯示 Dependabot 由先前 7 筆增為 11 筆開啟警示：critical 1、high 3、medium 7。新增 #82、#84、#85 涉及 ESLint 開發依賴 `cross-spawn` 7.0.6；#83 涉及同一開發鏈的 `minimatch` 10.2.5。四筆均於合併後約 10 秒建立，`client/package-lock.json` 在 PR #42 前後沒有變動；不能因此將新警示歸因於本次程式變更。詳細版本、適用範圍與優先順序見 [L-103 合併後補記](../security/leak-register.md)。
 - 前述「7 筆」是合併前快照，現以 11 筆為準。優先評估 `cross-spawn` 7.1.1 與仍用於路由比對的 React Router 修正版；`minimatch` 的兩筆警示同時解除須達 11.0.8 或更新。所有警示仍開啟，官方套件下載同意尚未收到，未執行依賴更新。
+
+## 2026-12-24 相依套件更新
+
+- L-103 的 11 筆警示已更新 10 筆，剩 #45（`glib`，僅 Linux，受上游約束）。版本、鎖檔更新方式、驗證結果與未驗項見 [SC-79](../security/scan-log.md#sc-79-相依套件安全更新l-103)。前文的 7 筆與 11 筆均為當時快照。
+- `npm run lint` 因 ESLint 10 不讀 `.eslintrc.cjs` 而無法執行，更新前已如此，待改為新格式設定。

@@ -373,3 +373,5 @@
   - #82（critical，GHSA-ghv9-86vm-4v8m）：`cross-spawn` 7.0.6，Windows 批次檔命令注入，首個修正版 7.1.0。#84（high，GHSA-m6qr-m48x-3xhh）：同套件的 Windows 引數注入，首個修正版 7.1.0。#85（high，GHSA-w3gc-668g-rf8f）：同套件的 Windows 命令注入，首個修正版 7.1.1。三筆皆經 `eslint` 的 `^7.0.6` 約束納入，GitHub 標為 development scope；目前專案沒有把此套件列為 App 執行時直接依賴。後續應優先取得官方 7.1.1 套件，在隔離環境更新鎖檔並驗證 lint 與 Windows 相容性。
   - #83（medium，GHSA-c859-jr93-m5j4）：`minimatch` 10.2.5 的 `minimatch.escape()` 可能無法精確比對字面輸入，首個修正版 11.0.8。與既有 #44 同屬 ESLint／TypeScript ESLint 開發鏈；只升到 #44 的 11.0.1 修正版仍無法解除 #83。須等整條相依鏈支援 11.0.8 或更新後驗證 lint；目前鎖檔未變。
   - 以上四筆的實際觸發條件仍需在更新相依套件時核對，不能把 development scope 或目前使用 macOS 當作已修復。此前逐筆評估的 7 筆仍按 SC-77 追蹤。所有 11 筆目前都未因這次盤點而關閉；官方來源套件下載及隔離雲端驗證尚待擁有者同意。
+
+- L-103 追加狀態（2026-12-24，SC-79）：11 筆開啟警示中，#81、#80、#79、#44、#16、#15 與 #82～#85 共 10 筆已更新至修正版，待合併後由 GitHub 重新掃描確認。#45（`glib`）受上游 GTK／WebKitGTK 約束，維持原版，僅影響 Linux 目標。
