@@ -10,6 +10,7 @@ import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { useT } from '@/i18n/useT'
 import { useBackdropDismiss } from '@/hooks/useBackdropDismiss'
+import { isImeKey } from '@/lib/imeKey'
 import { cn } from '@/lib/utils'
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -129,7 +130,7 @@ export function Modal({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       // [自訂] 組字中的 Esc 交給輸入法；下拉清單開著時先讓它自己收合
-      if (event.key === 'Escape' && event.isComposing) return
+      if (event.key === 'Escape' && isImeKey(event)) return
       if (event.key === 'Escape' && (event.target as Element | null)?.closest?.('[data-select-open]')) return
       if (event.key === 'Escape') {
         event.stopPropagation()

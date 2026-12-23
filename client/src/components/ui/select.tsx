@@ -2,6 +2,7 @@ import { forwardRef, useState, useRef, useEffect, type KeyboardEvent } from 'rea
 import { ChevronDown, Check } from 'lucide-react'
 import { useT } from '@/i18n/useT'
 import { cn } from '@/lib/utils'
+import { isImeKey } from '@/lib/imeKey'
 import { nextOptionIndex } from './selectKeys'
 
 export interface SelectOption {
@@ -95,7 +96,7 @@ const Select = forwardRef<HTMLDivElement, SelectProps>(
       ;(items.find((item) => item.getAttribute('aria-selected') === 'true') ?? items[0])?.focus()
     }, [isOpen])
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (disabled || event.nativeEvent.isComposing) return
+      if (disabled || isImeKey(event.nativeEvent)) return
       if (!isOpen) {
         if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
         event.preventDefault()
@@ -106,6 +107,11 @@ const Select = forwardRef<HTMLDivElement, SelectProps>(
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
+        closeToTrigger()
+        return
+      }
+      if (event.key === 'Tab') {
+        // 不用 onBlur 收合：WebKit 點選項時焦點會跑到外層彈窗，清單會在點擊生效前就消失
         closeToTrigger()
         return
       }
@@ -122,10 +128,6 @@ const Select = forwardRef<HTMLDivElement, SelectProps>(
         className={cn('relative', className)}
         data-select-open={isOpen || undefined}
         onKeyDown={handleKeyDown}
-        // relatedTarget 為 null 時不關：WebKit 點選項不給焦點，那時關掉會讓這次點擊失效
-        onBlur={(event) => {
-          if (event.relatedTarget && !containerRef.current?.contains(event.relatedTarget as Node)) setIsOpen(false)
-        }}
       >
         <button
           ref={ref as any}

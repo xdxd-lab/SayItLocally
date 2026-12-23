@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react'
+import { isImeKey } from '@/lib/imeKey'
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
@@ -8,12 +9,13 @@ const openDialogs: symbol[] = []
 interface KeyLike {
   key: string
   isComposing?: boolean
+  keyCode?: number
   defaultPrevented?: boolean
 }
 
 /** 這個按鍵該由彈窗處理成什麼。輸入法組字中的 Esc 是取消組字，不是關閉彈窗。 */
 export function dialogKeyAction(event: KeyLike, isTopmost: boolean, suspended: boolean): 'close' | 'tab' | null {
-  if (!isTopmost || suspended || event.isComposing || event.defaultPrevented) return null
+  if (!isTopmost || suspended || isImeKey(event) || event.defaultPrevented) return null
   if (event.key === 'Escape') return 'close'
   return event.key === 'Tab' ? 'tab' : null
 }

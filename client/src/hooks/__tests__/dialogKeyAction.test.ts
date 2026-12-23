@@ -12,6 +12,7 @@ describe('dialogKeyAction', () => {
     expect(dialogKeyAction({ key: 'Escape' }, false, false)).toBeNull()
     expect(dialogKeyAction({ key: 'Escape' }, true, true)).toBeNull()
     expect(dialogKeyAction({ key: 'Escape', isComposing: true }, true, false)).toBeNull()
+    expect(dialogKeyAction({ key: 'Escape', isComposing: false, keyCode: 229 }, true, false)).toBeNull()
     expect(dialogKeyAction({ key: 'Escape', defaultPrevented: true }, true, false)).toBeNull()
   })
 })
