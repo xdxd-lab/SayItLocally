@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Modal } from '@/components/ui/modal'
 import { shortensRetention } from '@/lib/retention'
+import { saveOrRevert } from '@/lib/saveOrRevert'
 import { Tooltip } from '@/components/ui/tooltip'
 import type { MicEndpoint } from '@/services/audio'
 import { resolveMicPlan, type MicPlan } from '@/services/micRouting'
@@ -57,6 +58,9 @@ function ShortcutLabel({ label, help }: { label: string; help: string }) {
   )
 }
 
+/** 儲存失敗的訊息要顯示在哪張卡片。 */
+type SettingsGroup = 'shortcuts' | 'prefs' | 'app' | 'audio' | 'log'
+
 export default function GeneralSettingsPage() {
   const t = useT()
   const [languagePreference, setLanguagePreference] = useState<LanguagePreference>('auto')
@@ -77,6 +81,7 @@ export default function GeneralSettingsPage() {
   const [aiToggleKey, setAiToggleKey] = useState('')
   const [historyEnabled, setHistoryEnabled] = useState(true)
   const [historyBusy, setHistoryBusy] = useState(false)
+  const [saveErrorIn, setSaveErrorIn] = useState<SettingsGroup | null>(null)
   const [historyError, setHistoryError] = useState<TranslationKey | null>(null)
   const [retainedHistory, setRetainedHistory] = useState<[number, number] | null>(null)
   const [historyClearReadyAt, setHistoryClearReadyAt] = useState<number | null>(null)
@@ -187,14 +192,35 @@ export default function GeneralSettingsPage() {
     // 系統匣選單（以及 mac 的頂部應用選單）是原生的，不會跟著網頁換語言，要讓 Rust 改文字
     void bridge.refreshNativeMenus().catch(() => { })
   }
-  const toggleAutoLaunch = async () => { const next = !autoLaunch; setAutoLaunch(next); await bridge.setAutoLaunch(next) }
+  // [自訂] 寫入失敗就還原，並在那張卡片裡說明；沒存進去的值不能留在畫面上
+  const saveIn = async (group: SettingsGroup, save: () => Promise<unknown>, revert: () => void) => {
+    setSaveErrorIn(null)
+    const saved = await saveOrRevert(save, revert)
+    if (!saved) setSaveErrorIn(group)
+    return saved
+  }
+  const saveError = (group: SettingsGroup) => saveErrorIn === group
+    && <p role="alert" className="mt-3 text-sm text-destructive">{t('settings.saveFailed')}</p>
+  const toggleAutoLaunch = async () => {
+    const next = !autoLaunch
+    setAutoLaunch(next)
+    await saveIn('app', () => bridge.setAutoLaunch(next), () => setAutoLaunch(!next))
+  }
   const handleMicChange = async (deviceId: string) => {
     if (!microphone.current) return
     await microphone.current.select(deviceId)
     await refreshRecorderSettings()
   }
-  const toggleMuteSystemAudio = async () => { const next = !muteSystemAudio; setMuteSystemAudio(next); await setSetting('muteSystemAudioWhileRecording', next); await refreshRecorderSettings() }
-  const toggleProtectClipboard = async () => { const next = !protectClipboard; setProtectClipboard(next); await setSetting('protectClipboard', next); await refreshRecorderSettings() }
+  const toggleMuteSystemAudio = async () => {
+    const next = !muteSystemAudio
+    setMuteSystemAudio(next)
+    if (await saveIn('prefs', () => setSetting('muteSystemAudioWhileRecording', next), () => setMuteSystemAudio(!next))) await refreshRecorderSettings()
+  }
+  const toggleProtectClipboard = async () => {
+    const next = !protectClipboard
+    setProtectClipboard(next)
+    if (await saveIn('prefs', () => setSetting('protectClipboard', next), () => setProtectClipboard(!next))) await refreshRecorderSettings()
+  }
   // [自訂] S61：關閉後預設保留舊資料。清除必須再確認一次。
   const toggleHistoryEnabled = async () => {
     const next = !historyEnabled
@@ -238,17 +264,45 @@ export default function GeneralSettingsPage() {
       setHistoryBusy(false)
     }
   }
-  const toggleAudioRetention = async () => { const next = !audioRetentionEnabled; setAudioRetentionEnabled(next); await setSetting('audioRetentionEnabled', next) }
-  const toggleReadySound = async () => { const next = !readySoundEnabled; setReadySoundEnabled(next); await setSetting('readySoundEnabled', next); await refreshRecorderSettings() }
-  const handleAudioRetentionDaysChange = async (value: number) => { setAudioRetentionDays(value); await setSetting('audioRetentionDays', value) }
+  const toggleAudioRetention = async () => {
+    const next = !audioRetentionEnabled
+    setAudioRetentionEnabled(next)
+    await saveIn('audio', () => setSetting('audioRetentionEnabled', next), () => setAudioRetentionEnabled(!next))
+  }
+  const toggleReadySound = async () => {
+    const next = !readySoundEnabled
+    setReadySoundEnabled(next)
+    if (await saveIn('prefs', () => setSetting('readySoundEnabled', next), () => setReadySoundEnabled(!next))) await refreshRecorderSettings()
+  }
+  const handleAudioRetentionDaysChange = async (value: number) => {
+    const previous = audioRetentionDays
+    setAudioRetentionDays(value)
+    await saveIn('audio', () => setSetting('audioRetentionDays', value), () => setAudioRetentionDays(previous))
+  }
   // [自訂] 縮短保留時長後，背景清理最慢 15 分鐘就會永久刪除過期的錄音，所以先確認
   const requestAudioRetentionDays = (value: number) => {
     if (shortensRetention(audioRetentionDays, value)) setPendingRetentionDays(value)
     else void handleAudioRetentionDaysChange(value)
   }
-  const handleLogRetentionDaysChange = async (value: number) => { setLogRetentionDays(value); await setSetting('logRetentionDays', value) }
-  const handlePTTChange = async (value: string) => { setPttKey(value); await setSetting('shortcutPTT', value); bridge.notifyShortcutsChanged(); refreshPTTSetting() }
-  const handleHandsFreeChange = async (value: string) => { setHandsFreeKey(value); await setSetting('shortcutHandsFree', value); bridge.notifyShortcutsChanged(); refreshPTTSetting() }
+  const handleLogRetentionDaysChange = async (value: number) => {
+    const previous = logRetentionDays
+    setLogRetentionDays(value)
+    await saveIn('log', () => setSetting('logRetentionDays', value), () => setLogRetentionDays(previous))
+  }
+  const handlePTTChange = async (value: string) => {
+    const previous = pttKey
+    setPttKey(value)
+    if (!await saveIn('shortcuts', () => setSetting('shortcutPTT', value), () => setPttKey(previous))) return
+    bridge.notifyShortcutsChanged()
+    refreshPTTSetting()
+  }
+  const handleHandsFreeChange = async (value: string) => {
+    const previous = handsFreeKey
+    setHandsFreeKey(value)
+    if (!await saveIn('shortcuts', () => setSetting('shortcutHandsFree', value), () => setHandsFreeKey(previous))) return
+    bridge.notifyShortcutsChanged()
+    refreshPTTSetting()
+  }
 
   // 應用內部快捷鍵互斥：免持和按住說話綁同一個鍵，兩個功能會同時被觸發；
   // 預設切換的組合鍵同理。提交前攔下來，而不是等使用者按了才發現行為詭異。
@@ -347,6 +401,7 @@ export default function GeneralSettingsPage() {
                 description={t('settings.shortcuts.pttDesc')}
               />
             </div>
+            {saveError('shortcuts')}
           </CardContent>
         </Card>
 
@@ -385,10 +440,14 @@ export default function GeneralSettingsPage() {
               </div>
               <Switch labelledBy="settings-protect-clipboard" checked={protectClipboard} onChange={() => void toggleProtectClipboard()} noAnimation={!animate} hidden={!ready} />
             </div>
+            {saveError('prefs')}
           </CardContent>
         </Card>
 
-        <AppSection autoLaunch={autoLaunch} onToggleAutoLaunch={toggleAutoLaunch} ready={ready} animate={animate} />
+        <div>
+          <AppSection autoLaunch={autoLaunch} onToggleAutoLaunch={toggleAutoLaunch} ready={ready} animate={animate} />
+          {saveError('app')}
+        </div>
 
         <Card id={HISTORY_SETTINGS_ID}>
           <CardContent className="p-6">
@@ -465,6 +524,7 @@ export default function GeneralSettingsPage() {
                 </div>
               </div>
             )}
+            {saveError('audio')}
             {pendingRetentionDays !== null && (
               <ConfirmDialog
                 title={t('settings.audio.shortenTitle')}
@@ -495,6 +555,7 @@ export default function GeneralSettingsPage() {
                 />
               </div>
             </div>
+            {saveError('log')}
           </CardContent>
         </Card>
 

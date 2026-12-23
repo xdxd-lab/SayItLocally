@@ -15,7 +15,7 @@ import { Modal } from '@/components/ui/modal'
 import { getSetting, setSetting } from '@/services/store'
 import { refreshModeStatus } from '@/stores/modeStatus'
 import { reconnectProvider } from '@/services/recorder'
-import { describeDownloadError, describeModelsDirError } from '@/lib/errorMessages'
+import { describeDownloadError, describeModelsDirError, errorDetailText } from '@/lib/errorMessages'
 import { getLocale, t } from '@/i18n'
 import { IS_MAC } from '@/lib/platform'
 import { useT } from '@/i18n/useT'
@@ -505,22 +505,28 @@ export default function LocalModeSection() {
   }
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+  const [deleteError, setDeleteError] = useState('')
 
   async function handleDelete(modelId: string) {
     setConfirmDeleteId(null)
+    setDeleteError('')
     try {
       await invoke('delete_model', { modelId })
-      await refreshDownloaded()
-      setDownloading((prev) => {
-        const next = { ...prev }
-        delete next[modelId]
-        return next
-      })
-      // 刪掉的可能正是當前選中的模型 → 就緒狀態變了，通知徽標與側欄指示
-      void refreshModeStatus()
-      // 同時讓 provider 重新判定：否則它仍快取著"已就緒"，模型都刪了還能照常開錄
-      reconnectProvider()
-    } catch { /* ignore */ }
+    } catch (error) {
+      setDeleteError(errorDetailText(error))
+      void refreshDownloaded() // 可能已刪掉一部分
+      return
+    }
+    await refreshDownloaded()
+    setDownloading((prev) => {
+      const next = { ...prev }
+      delete next[modelId]
+      return next
+    })
+    // 刪掉的可能正是當前選中的模型 → 就緒狀態變了，通知徽標與側欄指示
+    void refreshModeStatus()
+    // 同時讓 provider 重新判定：否則它仍快取著"已就緒"，模型都刪了還能照常開錄
+    reconnectProvider()
   }
 
   /** 切到另一個下載源並立刻重試。下載失敗時最常見的下一步就是這個。 */
@@ -647,6 +653,8 @@ export default function LocalModeSection() {
               message={t('local.catalogEmpty')}
             />
           )}
+
+          {deleteError && <Feedback className="mb-3" tone="error" message={t('local.deleteFailed')} detail={deleteError} />}
 
           <div className="space-y-2">
             {visibleModels.map((model) => {

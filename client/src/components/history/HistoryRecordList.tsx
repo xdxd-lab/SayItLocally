@@ -11,6 +11,7 @@ import { getLocale, t } from '@/i18n'
 import { useT } from '@/i18n/useT'
 import { historyFailureReasonDisplay } from '@/i18n/displayNames'
 import { describeLocalModelError, errorDetailText } from '@/lib/errorMessages'
+import { saveOrRevert } from '@/lib/saveOrRevert'
 import { addRuntimeEvent } from '@/services/debugLog'
 import { useRecordingPlayback } from './useRecordingPlayback'
 import { AudioProgressBar } from './AudioProgressBar'
@@ -114,6 +115,7 @@ function HistoryItem({
   const [expanded, setExpanded] = useState(false)
   const [editing, setEditing] = useState(false)
   const [editText, setEditText] = useState('')
+  const [editFailed, setEditFailed] = useState(false)
   const [reprocessing, setReprocessing] = useState(false)
   const [reprocessError, setReprocessError] = useState('')
   const [downloading, setDownloading] = useState(false)
@@ -176,6 +178,7 @@ function HistoryItem({
     editTextRef.current = text
     editingRef.current = true
     setEditText(text)
+    setEditFailed(false)
     setEditing(true)
   }, [text])
 
@@ -186,7 +189,15 @@ function HistoryItem({
     setEditing(false)
     const next = editTextRef.current
     if (!onEditRef.current || next === textRef.current) return
-    await onEditRef.current(next)
+    const onSave = onEditRef.current
+    // [自訂] 存不進去就回到編輯狀態並保留改過的文字，不讓它無聲消失
+    const saved = await saveOrRevert(async () => onSave(next), () => {
+      editTextRef.current = next
+      editingRef.current = true
+      setEditText(next)
+      setEditing(true)
+    })
+    setEditFailed(!saved)
   }, [])
 
   // 取消：不儲存，直接退出（後續失焦/卸載因 editingRef=false 而跳過）。
@@ -252,7 +263,9 @@ function HistoryItem({
                 <textarea
                   value={editText}
                   onChange={(e) => { setEditText(e.target.value); editTextRef.current = e.target.value }}
-                  autoFocus
+                  // 儲存失敗後重新出現時不搶焦點，使用者可能已經在別處打字
+                  autoFocus={!editFailed}
+                  aria-label={t('record.editText')}
                   rows={Math.min(Math.max(editText.split('\n').length, 2), 12)}
                   className="w-full resize-y rounded-md border border-input-border bg-input-bg px-2.5 py-1.5 text-sm leading-relaxed focus:border-input-focus-border focus:outline-none"
                   onBlur={() => { void commitEdit() }}
@@ -263,6 +276,12 @@ function HistoryItem({
                   }}
                 />
                 <span className="mt-1 inline-block text-[11px] text-muted-foreground/50">{t('record.editHint')}</span>
+                {editFailed && (
+                  <p role="alert" className="mt-1 text-xs text-destructive">
+                    {t('history.saveFailed')}{' '}
+                    <button type="button" onClick={() => void commitEdit()} className="underline underline-offset-2">{t('common.retry')}</button>
+                  </p>
+                )}
               </div>
             ) : isEmpty ? (
               <div className="flex items-center gap-2">

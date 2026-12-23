@@ -12,6 +12,7 @@ import { useT } from '@/i18n/useT'
 import {
   getTextReplacements,
   saveTextReplacements,
+  hasReplacementFor,
   parseBatchReplacements,
   toTaiwanReplacementTargets,
   type TextReplacementRule,
@@ -26,6 +27,7 @@ export default function TextReplacementSection() {
   const [rules, setRules] = useState<TextReplacementRule[]>([])
   const [fromInput, setFromInput] = useState('')
   const [toInput, setToInput] = useState('')
+  const [duplicate, setDuplicate] = useState(false)
   const [batchMode, setBatchMode] = useState(false)
   const [batchText, setBatchText] = useState('')
   const [batchHint, setBatchHint] = useState('')
@@ -45,6 +47,11 @@ export default function TextReplacementSection() {
   const addRule = useCallback(async () => {
     const from = fromInput.trim()
     if (!from) return
+    // [自訂] 原本沒新增卻清空欄位，看起來像加成功了
+    if (hasReplacementFor(rules, from)) {
+      setDuplicate(true)
+      return
+    }
     // [自訂] SC-67：「替換成」欄位轉成台灣正體，清單顯示的就是轉換後的值。
     const [to] = await toTaiwanReplacementTargets([toInput.trim()])
     setRules((prev) => {
@@ -53,7 +60,7 @@ export default function TextReplacementSection() {
     })
     setFromInput('')
     setToInput('')
-  }, [fromInput, toInput])
+  }, [fromInput, toInput, rules])
 
   const importBatch = useCallback(async () => {
     const drafts = parseBatchReplacements(batchText)
@@ -139,7 +146,7 @@ export default function TextReplacementSection() {
           <div className="flex items-center gap-2">
             <input
               value={fromInput}
-              onChange={(e) => setFromInput(e.target.value)}
+              onChange={(e) => { setFromInput(e.target.value); setDuplicate(false) }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault()
@@ -172,7 +179,7 @@ export default function TextReplacementSection() {
               {t('textReplace.add')}
             </Button>
             <Button
-              onClick={() => { setBatchMode(true); setBatchHint('') }}
+              onClick={() => { setBatchMode(true); setBatchHint(''); setDuplicate(false) }}
               size="sm"
               variant="outline"
               className="shrink-0 gap-1.5"
@@ -182,6 +189,7 @@ export default function TextReplacementSection() {
             </Button>
           </div>
         )}
+        {duplicate && <p role="alert" className="mt-2 text-xs text-destructive">{t('textReplace.duplicate')}</p>}
 
         {/* 批量添加 */}
         {batchMode && (

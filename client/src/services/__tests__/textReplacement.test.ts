@@ -5,6 +5,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke }))
 
 import {
   applyReplacements,
+  hasReplacementFor,
   parseBatchReplacements,
   toTaiwanReplacementTargets,
   type TextReplacementRule,
@@ -156,5 +157,14 @@ describe('toTaiwanReplacementTargets', () => {
     await expect(toTaiwanReplacementTargets(['\u8f6f\u4ef6'])).resolves.toEqual(['\u8f6f\u4ef6'])
     invoke.mockResolvedValueOnce([])
     await expect(toTaiwanReplacementTargets(['\u8f6f\u4ef6'])).resolves.toEqual(['\u8f6f\u4ef6'])
+  })
+})
+
+describe('hasReplacementFor', () => {
+  it('忽略前後空白，其餘須完全相同', () => {
+    const rules = [{ from: '安卓說話' }]
+    expect(hasReplacementFor(rules, ' 安卓說話 ')).toBe(true)
+    expect(hasReplacementFor(rules, '安卓')).toBe(false)
+    expect(hasReplacementFor([], '安卓說話')).toBe(false)
   })
 })

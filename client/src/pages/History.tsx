@@ -444,7 +444,7 @@ export default function History() {
   const [exportResult, setExportResult] = useState<{ filePath: string | null; canceled: boolean } | null>(null)
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState('')
-  const [deleteError, setDeleteError] = useState(false)
+  const [actionError, setActionError] = useState<TranslationKey | null>(null)
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
   const pageRef = useRef<HTMLDivElement>(null)
   const deletedIdRef = useRef<string | null>(null)
@@ -508,7 +508,7 @@ export default function History() {
 
   const handleDelete = async (id: string) => {
     // [自訂] S71：如果錄音仍在使用或刪除失敗，保留歷史列並顯示錯誤。
-    setDeleteError(false)
+    setActionError(null)
     try {
       const record = records.find((r) => r.id === id)
       if (record?.audioFilePath) await bridge.deleteAudioFile(record.audioFilePath)
@@ -516,12 +516,18 @@ export default function History() {
       deletedIdRef.current = id
       void loadRecords(debouncedKeyword, visibleCount, favoriteOnly)
     } catch {
-      setDeleteError(true)
+      setActionError('history.deleteFailed')
     }
   }
 
   const handleToggleFavorite = async (id: string, nextFavorite: boolean) => {
-    await setHistoryFavorite(id, nextFavorite)
+    setActionError(null)
+    try {
+      await setHistoryFavorite(id, nextFavorite)
+    } catch {
+      setActionError('history.saveFailed')
+      return
+    }
     setRecords((prev) => prev.map((r) => (r.id === id ? { ...r, favorite: nextFavorite } : r)))
   }
 
@@ -739,7 +745,7 @@ export default function History() {
         <p className="mb-3 text-xs text-muted-foreground">{t('history.exportCanceled')}</p>
       )}
       {exportError && <p role="alert" className="mb-3 text-xs text-destructive">{exportError}</p>}
-      {deleteError && <p role="alert" className="mb-3 text-xs text-destructive">{t('history.deleteFailed')}</p>}
+      {actionError && <p role="alert" className="mb-3 text-xs text-destructive">{t(actionError)}</p>}
 
       {loadFailed && (
         <Feedback
