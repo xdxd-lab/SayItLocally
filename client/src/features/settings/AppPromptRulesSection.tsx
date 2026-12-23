@@ -378,6 +378,7 @@ export default function AppPromptRulesSection({
 
                   <div onClick={(e) => e.stopPropagation()}>
                     <Switch
+                      ariaLabel={appPromptRuleDisplayName(rule)}
                       checked={rule.enabled}
                       onChange={() => handleToggle(rule)}
                     />

@@ -348,10 +348,10 @@ export default function AppearancePage() {
             <h2 className="mb-4 text-lg font-semibold">{t('appearance.effects')}</h2>
             <div className="flex items-center justify-between">
               <div className="pr-3">
-                <p className="text-sm font-medium">{t('appearance.clickGlow')}</p>
+                <p id="click-glow-label" className="text-sm font-medium">{t('appearance.clickGlow')}</p>
                 <p className="text-xs text-muted-foreground">{t('appearance.clickGlowDesc')}</p>
               </div>
-              <Switch checked={clickGlow} onChange={handleToggleClickGlow} noAnimation={!animate} hidden={!ready} />
+              <Switch labelledBy="click-glow-label" checked={clickGlow} onChange={handleToggleClickGlow} noAnimation={!animate} hidden={!ready} />
             </div>
           </CardContent>
         </Card>

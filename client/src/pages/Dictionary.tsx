@@ -565,6 +565,7 @@ export default function Dictionary() {
           <div className="flex gap-1 rounded-lg border border-border p-0.5">
             <button
               type="button"
+              aria-pressed={tab === 'hotwords'}
               onClick={() => setTab('hotwords')}
               className={cn(
                 'rounded-md px-3 py-1 text-xs transition-colors',
@@ -573,6 +574,7 @@ export default function Dictionary() {
             >{t('dict.tabHotwords')}</button>
             <button
               type="button"
+              aria-pressed={tab === 'replacement'}
               onClick={() => setTab('replacement')}
               className={cn(
                 'rounded-md px-3 py-1 text-xs transition-colors',
@@ -594,6 +596,7 @@ export default function Dictionary() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t('dict.searchPlaceholder')}
+                aria-label={t('dict.searchPlaceholder')}
                 className="w-52 rounded-md border border-input-border bg-input-bg py-1.5 pl-8 pr-3 text-sm"
               />
             </div>
@@ -637,7 +640,7 @@ export default function Dictionary() {
                 </p>
               }
             >
-              <Info className="h-3.5 w-3.5 shrink-0 cursor-help text-muted-foreground/50 transition-colors hover:text-muted-foreground" />
+              <Info role="img" aria-label={t('settings.helpAria', { label: t('nav.hotwords') })} className="h-3.5 w-3.5 shrink-0 cursor-help text-muted-foreground/50 transition-colors hover:text-muted-foreground" />
             </Tooltip>
           </p>
 
@@ -677,6 +680,7 @@ export default function Dictionary() {
                 }
               }}
               placeholder={t('dict.newCategoryPlaceholder')}
+              aria-label={t('dict.newCategoryPlaceholder')}
               className="flex-1 rounded-md border border-input-border bg-input-bg px-3 py-1.5 text-sm"
             />
             <Button
@@ -737,6 +741,7 @@ export default function Dictionary() {
                             </button>
                           </Tooltip>
                           <Switch
+                            ariaLabel={theme.name}
                             checked={active}
                             onChange={() => void toggleCustomTheme(theme.id)}
                             size="sm"
@@ -838,6 +843,7 @@ export default function Dictionary() {
                             </Tooltip>
                           )}
                           <Switch
+                            ariaLabel={setDef.label}
                             checked={active}
                             onChange={() => void toggleBuiltinSet(key)}
                             size="sm"

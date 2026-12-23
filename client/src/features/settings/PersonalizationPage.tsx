@@ -266,6 +266,8 @@ export default function PersonalizationPage() {
           {RANGE_OPTIONS.map((opt) => (
             <button
               key={opt.value}
+              type="button"
+              aria-pressed={range === opt.value}
               onClick={() => setRange(opt.value)}
               className={`rounded-md px-3 py-1 text-xs transition-all ${range === opt.value
                 ? 'bg-accent text-foreground font-medium'

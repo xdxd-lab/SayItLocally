@@ -259,6 +259,7 @@ export default function TextReplacementSection() {
                 </span>
                 {/* 開關放在右側，和全軟體一致 */}
                 <Switch
+                  ariaLabel={rule.from}
                   checked={rule.enabled}
                   onChange={() => void toggleRule(rule.id)}
                   size="sm"
@@ -266,7 +267,7 @@ export default function TextReplacementSection() {
                 />
                 <button
                   onClick={() => void removeRule(rule.id)}
-                  className="w-8 shrink-0 flex justify-center rounded-full p-1 text-muted-foreground/0 transition-colors group-hover:text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                  className="w-8 shrink-0 flex justify-center rounded-full p-1 text-muted-foreground/0 transition-colors focus-visible:text-muted-foreground group-hover:text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                   aria-label={t('textReplace.deleteRule', { name: rule.from })}
                 >
                   <X className="h-3.5 w-3.5" />

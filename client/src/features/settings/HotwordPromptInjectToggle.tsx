@@ -41,14 +41,14 @@ export default function HotwordPromptInjectToggle() {
       <CardContent className="p-6">
         <div className="flex items-center justify-between">
           <div className="pr-4">
-            <h2 className={`text-lg font-semibold ${aiEnabled ? '' : 'text-muted-foreground'}`}>{t('hotwordInject.title')}</h2>
+            <h2 id="hotword-inject-heading" className={`text-lg font-semibold ${aiEnabled ? '' : 'text-muted-foreground'}`}>{t('hotwordInject.title')}</h2>
             <p className="mt-1 text-xs text-muted-foreground">
               {aiEnabled ? t('hotwordInject.desc') : t('aiInstructions.requiresAiCleanup')}
             </p>
           </div>
           {/* 熱詞只注入 AI 整理的提示詞，AI 整理關著時這項不生效：畫成關閉 + 停用，
               不顯示"開著卻不生效"。儲存的值不動，AI 整理開啟後照舊。 */}
-          <Switch checked={enabled && aiEnabled} onChange={toggle} disabled={!aiEnabled} noAnimation={!animate} hidden={!ready} />
+          <Switch labelledBy="hotword-inject-heading" checked={enabled && aiEnabled} onChange={toggle} disabled={!aiEnabled} noAnimation={!animate} hidden={!ready} />
         </div>
       </CardContent>
     </Card>

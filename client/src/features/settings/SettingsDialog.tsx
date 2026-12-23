@@ -61,6 +61,8 @@ export default function SettingsDialog() {
             {menuItems.map(({ id, icon: Icon, labelKey }) => (
               <button
                 key={id}
+                type="button"
+                aria-current={activeView === id ? 'page' : undefined}
                 onClick={() => setActiveView(id)}
                 className={cn(
                   'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-all',

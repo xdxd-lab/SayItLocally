@@ -46,6 +46,7 @@ function ShortcutLabel({ label, help }: { label: string; help: string }) {
       <span>{label}</span>
       <Tooltip variant="light" content={help}>
         <Info
+          role="img"
           aria-label={t('settings.helpAria', { label })}
           className="h-3.5 w-3.5 shrink-0 cursor-help text-muted-foreground/50 transition-colors hover:text-muted-foreground"
         />

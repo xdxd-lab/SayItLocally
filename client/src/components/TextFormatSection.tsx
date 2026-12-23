@@ -136,6 +136,7 @@ export default function TextFormatSection() {
                 </p>
               </div>
               <Switch
+                ariaLabel={t(def.titleKey)}
                 checked={opts[def.key]}
                 onChange={() => toggle(def.key)}
                 disabled={inert}

@@ -303,7 +303,7 @@ function HistoryItem({
             )}
           </div>
 
-          <div className={`flex h-fit shrink-0 self-start gap-0.5 transition-opacity group-hover:opacity-100 ${open ? 'opacity-100' : 'opacity-0'}`}>
+          <div className={`flex h-fit shrink-0 self-start gap-0.5 transition-opacity focus-within:opacity-100 group-hover:opacity-100 ${open ? 'opacity-100' : 'opacity-0'}`}>
             {!isEmpty && (
               <Tooltip content={copied ? t('record.copied') : t('record.copyText')} forceVisible={copied}>
                 <button
@@ -364,8 +364,9 @@ function HistoryItem({
           {/* 展開動畫：grid 0fr→1fr，200ms ease-out。中途試過實測高度 + 自定義曲線 +
               內容淡入位移，疊得越多反而越碎，已經撤掉，別再往上加。 */}
           <div
-            className="col-span-2 grid grid-cols-subgrid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none"
-            style={{ gridTemplateRows: open ? '1fr' : '0fr' }}
+            // visibility 一起過渡：收合後裡面的按鈕不再能用 Tab 走到
+            className="col-span-2 grid grid-cols-subgrid transition-[grid-template-rows,visibility] duration-200 ease-out motion-reduce:transition-none"
+            style={{ gridTemplateRows: open ? '1fr' : '0fr', visibility: open ? 'visible' : 'hidden' }}
             aria-hidden={!open}
           >
             <div className="col-span-2 grid grid-cols-subgrid overflow-hidden">

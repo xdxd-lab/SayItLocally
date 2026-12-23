@@ -28,10 +28,10 @@ export default function AppSection({
         <div className="flex items-center justify-between">
           <div>
             {/* mac 上叫「登入時開啟」，沒有「開機」這個說法 */}
-            <p className="text-sm font-medium">{t(IS_MAC ? 'settings.app.autoLaunchMac' : 'settings.app.autoLaunch')}</p>
+            <p id="settings-auto-launch" className="text-sm font-medium">{t(IS_MAC ? 'settings.app.autoLaunchMac' : 'settings.app.autoLaunch')}</p>
             <p className="text-xs text-muted-foreground">{t(IS_MAC ? 'settings.app.autoLaunchDescMac' : 'settings.app.autoLaunchDesc')}</p>
           </div>
-          <Switch checked={autoLaunch} onChange={onToggleAutoLaunch} noAnimation={!animate} hidden={!ready} />
+          <Switch labelledBy="settings-auto-launch" checked={autoLaunch} onChange={onToggleAutoLaunch} noAnimation={!animate} hidden={!ready} />
         </div>
       </CardContent>
     </Card>
