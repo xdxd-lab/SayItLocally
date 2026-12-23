@@ -3,6 +3,7 @@
 import * as bridge from '@/services/bridge'
 import { refreshPTTSetting } from '@/services/webviewKeyboardFallback'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { Info } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -28,6 +29,7 @@ import { t, type LanguagePreference, type TranslationKey } from '@/i18n'
 import { useT } from '@/i18n/useT'
 import { getLanguagePreference, switchLanguage } from '@/stores/language'
 import { IS_MAC } from '@/lib/platform'
+import { HISTORY_SETTINGS_ID, settingsSectionFromState } from '@/lib/localGuidance'
 import { MacPermissionsPanel } from '@/components/MacPermissionsPanel'
 
 /** 語言名一律用該語言自己的寫法（English / 簡體中文），不做翻譯 —— 看不懂當前
@@ -68,7 +70,7 @@ export default function GeneralSettingsPage() {
   const [protectClipboard, setProtectClipboard] = useState(true)
   // 兜底值統一從 defaults 取，不在這裡寫第二份字面量
   const [pttKey, setPttKey] = useState(() => getDefault<string>('shortcutPTT', ''))
-  const [handsFreeKey, setHandsFreeKey] = useState('AltRight')
+  const [handsFreeKey, setHandsFreeKey] = useState(() => getDefault<string>('shortcutHandsFree', ''))
   const [aiToggleKey, setAiToggleKey] = useState('')
   const [historyEnabled, setHistoryEnabled] = useState(true)
   const [historyBusy, setHistoryBusy] = useState(false)
@@ -98,6 +100,12 @@ export default function GeneralSettingsPage() {
   // 「有過渡且值變了」，於是把「預設值→已儲存值」真的動畫一遍（看起來就是閃一下）。
   // 所以揭開那一幀仍不帶過渡，隔兩幀待值穩定後才開過渡。
   const [animate, setAnimate] = useState(false)
+
+  // [自訂] 從首頁、歷史頁或統計頁的「前往設定」進來時，直接捲到歷史記錄那張卡
+  const targetSection = settingsSectionFromState(useLocation().state)
+  useEffect(() => {
+    if (ready && targetSection) document.getElementById(targetSection)?.scrollIntoView({ block: 'center' })
+  }, [ready, targetSection])
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const microphone = useRef<SettingsMicrophone | null>(null)
@@ -146,7 +154,7 @@ export default function GeneralSettingsPage() {
     })()
     getLanguagePreference().then(setLanguagePreference).catch(() => { })
     getSetting<string>('shortcutPTT').then((value) => setPttKey(value))
-    getSetting('shortcutHandsFree', 'AltRight').then((value) => setHandsFreeKey(value as string))
+    getSetting<string>('shortcutHandsFree').then((value) => setHandsFreeKey(value))
     getSetting('shortcutToggleAi', '').then((value) => setAiToggleKey(value as string))
     return () => { cancelled = true }
   }, [])
@@ -349,38 +357,38 @@ export default function GeneralSettingsPage() {
             <h2 className="text-lg font-semibold">{t('settings.prefs.title')}</h2>
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium">{t('settings.prefs.readySound')}</p>
+                <p id="settings-ready-sound" className="text-sm font-medium">{t('settings.prefs.readySound')}</p>
                 <p className="text-xs text-muted-foreground">{t('settings.prefs.readySoundDesc')}</p>
               </div>
-              <Switch checked={readySoundEnabled} onChange={() => void toggleReadySound()} noAnimation={!animate} hidden={!ready} />
+              <Switch labelledBy="settings-ready-sound" checked={readySoundEnabled} onChange={() => void toggleReadySound()} noAnimation={!animate} hidden={!ready} />
             </div>
             <div className="flex items-center justify-between border-t border-border pt-4">
               <div>
-                <p className="text-sm font-medium">{t('settings.prefs.muteSystemAudio')}</p>
+                <p id="settings-mute-audio" className="text-sm font-medium">{t('settings.prefs.muteSystemAudio')}</p>
                 <p className="text-xs text-muted-foreground">{t('settings.prefs.muteSystemAudioDesc')}</p>
               </div>
-              <Switch checked={muteSystemAudio} onChange={() => void toggleMuteSystemAudio()} noAnimation={!animate} hidden={!ready} />
+              <Switch labelledBy="settings-mute-audio" checked={muteSystemAudio} onChange={() => void toggleMuteSystemAudio()} noAnimation={!animate} hidden={!ready} />
             </div>
             <div className="flex items-center justify-between border-t border-border pt-4">
               <div>
-                <p className="text-sm font-medium">{t('settings.prefs.protectClipboard')}</p>
+                <p id="settings-protect-clipboard" className="text-sm font-medium">{t('settings.prefs.protectClipboard')}</p>
                 <p className="text-xs text-muted-foreground">{t('settings.prefs.protectClipboardDesc')}</p>
               </div>
-              <Switch checked={protectClipboard} onChange={() => void toggleProtectClipboard()} noAnimation={!animate} hidden={!ready} />
+              <Switch labelledBy="settings-protect-clipboard" checked={protectClipboard} onChange={() => void toggleProtectClipboard()} noAnimation={!animate} hidden={!ready} />
             </div>
           </CardContent>
         </Card>
 
         <AppSection autoLaunch={autoLaunch} onToggleAutoLaunch={toggleAutoLaunch} ready={ready} animate={animate} />
 
-        <Card>
+        <Card id={HISTORY_SETTINGS_ID}>
           <CardContent className="p-6">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h2 className="text-lg font-semibold">{t('settings.history.title')}</h2>
+                <h2 id="settings-history-heading" className="text-lg font-semibold">{t('settings.history.title')}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">{t('settings.history.desc')}</p>
               </div>
-              <Switch checked={historyEnabled} onChange={() => void toggleHistoryEnabled()} disabled={historyBusy || retainedHistory !== null} noAnimation={!animate} hidden={!ready} />
+              <Switch labelledBy="settings-history-heading" checked={historyEnabled} onChange={() => void toggleHistoryEnabled()} disabled={historyBusy || retainedHistory !== null} noAnimation={!animate} hidden={!ready} />
             </div>
             {historyError && <p role="alert" className="mt-3 text-sm text-destructive">{t(historyError)}</p>}
             {retainedHistory && (
@@ -424,10 +432,14 @@ export default function GeneralSettingsPage() {
           <CardContent className="p-6">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h2 className="text-lg font-semibold">{t('settings.audio.title')}</h2>
+                <h2 id="settings-audio-heading" className="text-lg font-semibold">{t('settings.audio.title')}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">{t('settings.audio.desc')}</p>
+                {/* [自訂] 錄音跟著歷史記錄保存，只開這一項不會留下任何檔案 */}
+                {ready && audioRetentionEnabled && !historyEnabled && (
+                  <p className="mt-1 text-sm text-warning-strong">{t('settings.audio.needsHistory')}</p>
+                )}
               </div>
-              <Switch checked={audioRetentionEnabled} onChange={() => void toggleAudioRetention()} noAnimation={!animate} hidden={!ready} />
+              <Switch labelledBy="settings-audio-heading" checked={audioRetentionEnabled} onChange={() => void toggleAudioRetention()} noAnimation={!animate} hidden={!ready} />
             </div>
             {audioRetentionEnabled && (
               <div className="mt-4 flex flex-col gap-2 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">

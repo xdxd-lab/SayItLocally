@@ -20,17 +20,19 @@ import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useSlidingIndicator } from '@/components/ui/useSlidingIndicator'
 import HistoryRecordList from '@/components/history/HistoryRecordList'
+import HistoryOffNotice from '@/components/HistoryOffNotice'
+import { Feedback } from '@/components/ui/feedback'
+import { historyListState, type HistoryListState } from '@/lib/localGuidance'
 import { describeExportError, exportHistory } from '@/services/exports'
 import {
-  countHistory,
   deleteHistory,
-  listHistory,
   setHistoryFavorite,
   updateHistoryRecord,
   getActivePreset,
   getSetting,
   type HistoryRecord,
 } from '@/services/store'
+import type { TranslationKey } from '@/i18n'
 import { useT } from '@/i18n/useT'
 import { applyTextTransforms, restoreHotwordSpacing } from '@/services/textPostProcess'
 import { buildHotwordInjectionPart } from '@/services/personalization/promptRouter'
@@ -48,6 +50,14 @@ import {
 } from '@/services/hotwords/model'
 
 const HISTORY_PAGE_SIZE = 100
+
+/** 沒有記錄可列時的文字。讀取失敗與保存關閉另有說明區塊，不在這裡。 */
+const EMPTY_TEXT_KEYS: Partial<Record<HistoryListState, TranslationKey>> = {
+  loading: 'common.loading',
+  noMatch: 'history.emptyNoMatch',
+  noFavorites: 'history.emptyFavorites',
+  empty: 'history.empty',
+}
 
 interface ReprocessResult {
   asrText: string
@@ -434,14 +444,33 @@ export default function History() {
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState('')
   const [deleteError, setDeleteError] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [historyEnabled, setHistoryEnabled] = useState<boolean | null>(null)
 
+  useEffect(() => {
+    void getSetting('historyEnabled', false)
+      .then((value) => setHistoryEnabled(Boolean(value)))
+      .catch(() => setHistoryEnabled(false))
+  }, [])
+
+  // [自訂] 直接問 bridge：store 的 listHistory 會把讀取失敗吞成空陣列，
+  // 畫面就會把「讀不到」說成「還沒有記錄」。
   const loadRecords = useCallback(async (searchKeyword: string, limit: number, favOnly: boolean) => {
-    const [items, total] = await Promise.all([
-      listHistory({ keyword: searchKeyword, favoriteOnly: favOnly, limit, offset: 0 }),
-      countHistory({ keyword: searchKeyword, favoriteOnly: favOnly }),
-    ])
-    setRecords(items)
-    setTotalCount(total)
+    try {
+      const [items, total] = await Promise.all([
+        bridge.historyList({ keyword: searchKeyword, favoriteOnly: favOnly, limit, offset: 0 }),
+        bridge.historyCount({ keyword: searchKeyword, favoriteOnly: favOnly }),
+      ])
+      setRecords((items as HistoryRecord[]) || [])
+      setTotalCount(total)
+      setLoadFailed(false)
+    } catch (error) {
+      console.error('[history] load failed:', error)
+      setLoadFailed(true)
+    } finally {
+      setLoading(false)
+    }
   }, [])
 
   useEffect(() => {
@@ -624,6 +653,8 @@ export default function History() {
     void loadRecords(debouncedKeyword, visibleCount, favoriteOnly)
   }
 
+  const listState = historyListState({ loading, failed: loadFailed, keyword, favoriteOnly, historyEnabled })
+
   return (
     <div className="mx-auto max-w-4xl">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -659,6 +690,7 @@ export default function History() {
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
               placeholder={t('history.searchPlaceholder')}
+              aria-label={t('history.searchPlaceholder')}
               className="w-64 rounded-md border border-input-border bg-input-bg py-1.5 pl-8 pr-3 text-sm"
             />
           </div>
@@ -685,8 +717,9 @@ export default function History() {
           <button
             onClick={() => void invoke('reveal_file_in_folder', { filePath: exportResult.filePath })}
             className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            aria-label={t('record.openFolder')}
           >
-            <FolderOpen className="h-3.5 w-3.5" />
+            <FolderOpen className="h-3.5 w-3.5" aria-hidden />
           </button>
         </div>
       )}
@@ -696,7 +729,19 @@ export default function History() {
       {exportError && <p role="alert" className="mb-3 text-xs text-destructive">{exportError}</p>}
       {deleteError && <p role="alert" className="mb-3 text-xs text-destructive">{t('history.deleteFailed')}</p>}
 
-      <HistoryRecordList
+      {loadFailed && (
+        <Feedback
+          className="mb-3"
+          tone="error"
+          message={t('history.loadFailed')}
+          actions={[{ label: t('common.retry'), onClick: () => void loadRecords(debouncedKeyword, visibleCount, favoriteOnly) }]}
+        />
+      )}
+      {historyEnabled === false && (records.length > 0 || listState === 'savingOff') && (
+        <HistoryOffNotice className="mb-3" messageKey={records.length > 0 ? 'history.savingOffWithRecords' : 'history.savingOff'} />
+      )}
+
+      {(records.length > 0 || EMPTY_TEXT_KEYS[listState]) && <HistoryRecordList
         records={records}
         onDelete={handleDelete}
         onToggleFavorite={handleToggleFavorite}
@@ -704,8 +749,8 @@ export default function History() {
         onEdit={handleEdit}
         onSaveAsrCorrection={handleSaveAsrCorrection}
         highlight={debouncedKeyword}
-        emptyText={keyword.trim() ? t('history.emptyNoMatch') : favoriteOnly ? t('history.emptyFavorites') : t('history.empty')}
-      />
+        emptyText={t(EMPTY_TEXT_KEYS[listState] ?? 'history.empty')}
+      />}
 
       {totalCount > records.length && (
         <div className="mt-4 flex justify-center">

@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
-import { getStats, listHistory, type Stats, type HistoryRecord } from '@/services/store'
+import HistoryOffNotice from '@/components/HistoryOffNotice'
+import { getSetting, getStats, listHistory, type Stats, type HistoryRecord } from '@/services/store'
 import { createDefaultUserStats } from '@/services/personalization/defaults'
 import { getUserStats } from '@/services/personalization/store'
 import type { UserStats } from '@/services/personalization/types'
@@ -202,9 +203,11 @@ export default function PersonalizationPage() {
   const [allStats, setAllStats] = useState<Stats>({ totalDurationSec: 0, totalChars: 0 })
   const [userStats, setUserStats] = useState<UserStats>(createDefaultUserStats())
   const [records, setRecords] = useState<HistoryRecord[]>([])
+  const [historyEnabled, setHistoryEnabled] = useState<boolean | null>(null)
 
   useEffect(() => {
     getStats().then(setAllStats)
+    void getSetting('historyEnabled', false).then((value) => setHistoryEnabled(Boolean(value))).catch(() => { })
     getUserStats().then(setUserStats)
     listHistory({ limit: 10000 }).then(setRecords)
   }, [])
@@ -258,6 +261,7 @@ export default function PersonalizationPage() {
     <div className="mx-auto max-w-4xl p-8">
       <div className="mb-6">
         <h1 className="text-2xl font-bold">{t('stats.title')}</h1>
+        {historyEnabled === false && <HistoryOffNotice className="mt-3" messageKey="stats.historyOff" />}
         <div className="mt-3 inline-flex gap-1 rounded-lg border border-border p-0.5">
           {RANGE_OPTIONS.map((opt) => (
             <button
