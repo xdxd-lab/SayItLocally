@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { Plus, X, Search, RotateCcw, ChevronDown, ChevronUp, FolderPlus, Trash2, Download, Info } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Modal } from '@/components/ui/modal'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip } from '@/components/ui/tooltip'
@@ -500,6 +501,7 @@ export default function Dictionary() {
   const [tab, setTab] = useState<Tab>('hotwords')
   const [exportMessage, setExportMessage] = useState('')
   const [warnDismissed, setWarnDismissed] = useState(false)
+  const [pendingTheme, setPendingTheme] = useState<{ id: string; name: string } | null>(null)
   const {
     hotwords,
     builtinSetWords,
@@ -733,7 +735,7 @@ export default function Dictionary() {
                           <Tooltip content={t('dict.deleteCategory')}>
                             <button
                               type="button"
-                              onClick={() => void removeTheme(theme.id)}
+                              onClick={(event) => { event.currentTarget.focus(); setPendingTheme({ id: theme.id, name: theme.name }) }}
                               className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
                               aria-label={t('dict.deleteTheme', { name: theme.name })}
                             >
@@ -931,6 +933,16 @@ export default function Dictionary() {
             </div>
           )}
         </>
+      )}
+
+      {pendingTheme && (
+        <ConfirmDialog
+          title={t('dict.deleteCategory')}
+          body={t('dict.deleteThemeBody', { name: pendingTheme.name })}
+          confirmLabel={t('common.delete')}
+          onConfirm={() => void removeTheme(pendingTheme.id)}
+          onClose={() => setPendingTheme(null)}
+        />
       )}
     </div>
   )

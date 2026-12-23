@@ -17,6 +17,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { Download, Search, Check, FolderOpen } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useSlidingIndicator } from '@/components/ui/useSlidingIndicator'
 import HistoryRecordList from '@/components/history/HistoryRecordList'
@@ -444,6 +445,9 @@ export default function History() {
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState('')
   const [deleteError, setDeleteError] = useState(false)
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
+  const pageRef = useRef<HTMLDivElement>(null)
+  const deletedIdRef = useRef<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadFailed, setLoadFailed] = useState(false)
   const [historyEnabled, setHistoryEnabled] = useState<boolean | null>(null)
@@ -495,6 +499,13 @@ export default function History() {
     return () => { void unlisten.then((fn) => fn()) }
   }, [debouncedKeyword, visibleCount, favoriteOnly, loadRecords])
 
+  // 刪掉的那一列消失後，焦點會掉到 body，把它放回頁面，鍵盤與讀屏才接得下去
+  useEffect(() => {
+    if (!deletedIdRef.current || records.some((r) => r.id === deletedIdRef.current)) return
+    deletedIdRef.current = null
+    if (document.activeElement === document.body) pageRef.current?.focus({ preventScroll: true })
+  }, [records])
+
   const handleDelete = async (id: string) => {
     // [自訂] S71：如果錄音仍在使用或刪除失敗，保留歷史列並顯示錯誤。
     setDeleteError(false)
@@ -502,6 +513,7 @@ export default function History() {
       const record = records.find((r) => r.id === id)
       if (record?.audioFilePath) await bridge.deleteAudioFile(record.audioFilePath)
       await deleteHistory(id)
+      deletedIdRef.current = id
       void loadRecords(debouncedKeyword, visibleCount, favoriteOnly)
     } catch {
       setDeleteError(true)
@@ -656,7 +668,7 @@ export default function History() {
   const listState = historyListState({ loading, failed: loadFailed, keyword, favoriteOnly, historyEnabled })
 
   return (
-    <div className="mx-auto max-w-4xl">
+    <div ref={pageRef} tabIndex={-1} className="mx-auto max-w-4xl focus:outline-none">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-4">
           <h1 className="text-2xl font-bold">{t('history.title')}</h1>
@@ -743,7 +755,7 @@ export default function History() {
 
       {(records.length > 0 || EMPTY_TEXT_KEYS[listState]) && <HistoryRecordList
         records={records}
-        onDelete={handleDelete}
+        onDelete={setPendingDeleteId}
         onToggleFavorite={handleToggleFavorite}
         onReprocess={handleReprocess}
         onEdit={handleEdit}
@@ -758,6 +770,16 @@ export default function History() {
             {t('history.loadMore')}
           </Button>
         </div>
+      )}
+
+      {pendingDeleteId && (
+        <ConfirmDialog
+          title={t('history.deleteTitle')}
+          body={t('history.deleteBody')}
+          confirmLabel={t('common.delete')}
+          onConfirm={() => void handleDelete(pendingDeleteId)}
+          onClose={() => setPendingDeleteId(null)}
+        />
       )}
     </div>
   )

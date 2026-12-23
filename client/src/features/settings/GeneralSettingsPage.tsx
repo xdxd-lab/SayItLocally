@@ -7,7 +7,9 @@ import { useLocation } from 'react-router-dom'
 import { Info } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Modal } from '@/components/ui/modal'
+import { shortensRetention } from '@/lib/retention'
 import { Tooltip } from '@/components/ui/tooltip'
 import type { MicEndpoint } from '@/services/audio'
 import { resolveMicPlan, type MicPlan } from '@/services/micRouting'
@@ -92,6 +94,7 @@ export default function GeneralSettingsPage() {
   }, [historyClearReadyAt])
   const [audioRetentionEnabled, setAudioRetentionEnabled] = useState(true)
   const [audioRetentionDays, setAudioRetentionDays] = useState(30)
+  const [pendingRetentionDays, setPendingRetentionDays] = useState<number | null>(null)
   const [logRetentionDays, setLogRetentionDays] = useState(30)
   const [readySoundEnabled, setReadySoundEnabled] = useState(true)
   // 讀到已儲存值之前，開關先隱藏、不放動畫：避免「預設值 → 已儲存值」閃一下
@@ -238,6 +241,11 @@ export default function GeneralSettingsPage() {
   const toggleAudioRetention = async () => { const next = !audioRetentionEnabled; setAudioRetentionEnabled(next); await setSetting('audioRetentionEnabled', next) }
   const toggleReadySound = async () => { const next = !readySoundEnabled; setReadySoundEnabled(next); await setSetting('readySoundEnabled', next); await refreshRecorderSettings() }
   const handleAudioRetentionDaysChange = async (value: number) => { setAudioRetentionDays(value); await setSetting('audioRetentionDays', value) }
+  // [自訂] 縮短保留時長後，背景清理最慢 15 分鐘就會永久刪除過期的錄音，所以先確認
+  const requestAudioRetentionDays = (value: number) => {
+    if (shortensRetention(audioRetentionDays, value)) setPendingRetentionDays(value)
+    else void handleAudioRetentionDaysChange(value)
+  }
   const handleLogRetentionDaysChange = async (value: number) => { setLogRetentionDays(value); await setSetting('logRetentionDays', value) }
   const handlePTTChange = async (value: string) => { setPttKey(value); await setSetting('shortcutPTT', value); bridge.notifyShortcutsChanged(); refreshPTTSetting() }
   const handleHandsFreeChange = async (value: string) => { setHandsFreeKey(value); await setSetting('shortcutHandsFree', value); bridge.notifyShortcutsChanged(); refreshPTTSetting() }
@@ -450,12 +458,21 @@ export default function GeneralSettingsPage() {
                     label={t('settings.audio.retentionLabel')}
                     value={audioRetentionDays}
                     options={([{ value: 7, labelKey: 'settings.retention.7d' }, { value: 30, labelKey: 'settings.retention.1m' }, { value: 90, labelKey: 'settings.retention.3m' }, { value: -1, labelKey: 'settings.retention.forever' }] as const satisfies readonly { value: number; labelKey: TranslationKey }[]).map((opt) => ({ value: opt.value, label: t(opt.labelKey) }))}
-                    onChange={(value) => void handleAudioRetentionDaysChange(value)}
+                    onChange={requestAudioRetentionDays}
                     animated={animate}
                     className="justify-end"
                   />
                 </div>
               </div>
+            )}
+            {pendingRetentionDays !== null && (
+              <ConfirmDialog
+                title={t('settings.audio.shortenTitle')}
+                body={t('settings.audio.shortenBody', { days: pendingRetentionDays })}
+                confirmLabel={t('settings.audio.shortenConfirm')}
+                onConfirm={() => void handleAudioRetentionDaysChange(pendingRetentionDays)}
+                onClose={() => setPendingRetentionDays(null)}
+              />
             )}
           </CardContent>
         </Card>

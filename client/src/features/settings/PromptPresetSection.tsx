@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { useSortable, DragHandle } from '@/components/ui/sortable'
 import { Card, CardContent } from '@/components/ui/card'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Select } from '@/components/ui/select'
 import { Segmented } from '@/components/ui/segmented'
 import {
@@ -76,6 +77,7 @@ export default function PromptPresetSection({
   const presetSortable = useSortable({ onMove: onMovePreset })
   const nameInputRef = useRef<HTMLInputElement>(null)
   const [templateId, setTemplateId] = useState('')
+  const [pendingDelete, setPendingDelete] = useState<PromptPreset | null>(null)
   const editingPresetName = editingPreset ? promptPresetDisplayName(editingPreset) : ''
 
   // 是否在"新建"（草稿的 id 還不在已有列表裡）
@@ -325,7 +327,8 @@ export default function PromptPresetSection({
                       <button
                         onClick={(event) => {
                           event.stopPropagation()
-                          onDeletePreset(preset.id)
+                          event.currentTarget.focus()
+                          setPendingDelete(preset)
                         }}
                         className="rounded p-1.5 hover:bg-accent"
                         aria-label={t('promptPreset.delete')}
@@ -340,6 +343,16 @@ export default function PromptPresetSection({
           })}
         </div>
       </CardContent>
+
+      {pendingDelete && (
+        <ConfirmDialog
+          title={t('promptPreset.deleteTitle')}
+          body={t('promptPreset.deleteBody', { name: promptPresetDisplayName(pendingDelete) })}
+          confirmLabel={t('common.delete')}
+          onConfirm={() => onDeletePreset(pendingDelete.id)}
+          onClose={() => setPendingDelete(null)}
+        />
+      )}
     </Card>
   )
 }

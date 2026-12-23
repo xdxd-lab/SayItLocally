@@ -352,7 +352,11 @@ function HistoryItem({
 
             <Tooltip content={t('record.deleteRecord')}>
               <button
-                onClick={onDelete}
+                onClick={(event) => {
+                  // WebKit 點按鈕不會給焦點；先聚焦，確認視窗關閉後焦點才回得來
+                  event.currentTarget.focus()
+                  onDelete()
+                }}
                 className="rounded p-1 hover:bg-accent"
                 aria-label={t('record.delete')}
               >
