@@ -37,7 +37,7 @@
 
 可先處理：
 
-1. `npm run lint` 無法執行，因為 ESLint 10 不讀 `.eslintrc.cjs`，須改為新格式設定。
+1. `npm run lint` 已改用 `client/eslint.config.js`，可以執行，但目前有 37 筆，其中 12 筆錯誤會讓指令失敗：`no-useless-assignment` 8、`no-empty` 2、`no-useless-escape` 1、`prefer-const` 1。另有 25 筆警告：`no-unused-vars` 21、`no-explicit-any` 4。產品程式尚未修正。
 2. 在雲端執行 `cloud-smoke.yml`，確認相依更新後的安裝與打包，以及已接入的簡體掃描（L-109）。
 3. L-106 的正體用詞誤改仍待處理，全漢字日文也會被轉換。
 4. L-104 的一般 CDN 相容性，須在允許連網下載模型時核對實際轉址主機。
