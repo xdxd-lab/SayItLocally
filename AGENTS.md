@@ -53,5 +53,5 @@
 - 不用 `npx --no-install`。缺少套件時，它可能改用別處的 TypeScript 並回報成功。
 - Vitest 有 17 項既有失敗，因此指令結束碼為 1。失敗名稱須與 `handoff/vitest-known-failures-17.txt` 完全相同，不得增加。
 - 簡體掃描的指令與白名單規則見 [tools/zh-scan/README.md](tools/zh-scan/README.md)。新檔先加入 Git 索引才會被掃描，圖片變更須人工檢視並更新 `images.tsv`。
-- 雲端驗證手動觸發 `cloud-smoke.yml`，選 `runner=macos-15-intel`。`Build the frontend` 失敗會讓工作變紅，`Frontend checks` 失敗不會，要看該步驟的日誌。
+- 雲端驗證手動觸發 `cloud-smoke.yml`，使用預設的 `runner=macos-15-intel`。`Build the frontend` 失敗會讓工作變紅，`Frontend checks` 失敗不會，要看該步驟的日誌。
 - 雲端結果不能代替 Apple Silicon 上的 `.app`、Metal 與實際連線驗證。未實機驗證的項目照實註明。
