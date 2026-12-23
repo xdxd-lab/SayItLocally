@@ -15,7 +15,6 @@ import {
   Check,
   Download,
   FileJson,
-  KeyRound,
   Loader2,
   SlidersHorizontal,
   Sparkles,
@@ -263,14 +262,6 @@ function WarningNote({ children }: { children: ReactNode }) {
   )
 }
 
-function Badge({ children }: { children: ReactNode }) {
-  return (
-    <span className="shrink-0 rounded-md bg-warning/10 px-1.5 py-0.5 text-[11px] font-medium text-warning">
-      {children}
-    </span>
-  )
-}
-
 type ExportMode = 'full' | 'selected'
 
 function sectionLabel(kind: string, t: ReturnType<typeof useT>): string {
@@ -422,7 +413,6 @@ export function ConfigExportDialog({
               title={t('configTransfer.appSettings')}
               meta={t('configTransfer.appSettingsMeta')}
             />
-            <InfoRow icon={<KeyRound className="h-4 w-4" />} title={t('configTransfer.aiProviders')} badge={<Badge>{t('configTransfer.containsKeys')}</Badge>} />
             <InfoRow
               icon={<Tags className="h-4 w-4" />}
               title={t('configTransfer.hotwordGroups')}

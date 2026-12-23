@@ -1,7 +1,8 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { Settings, User, Stethoscope, Palette, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { settingsSectionFromState } from '@/lib/localGuidance'
 import { useBackdropDismiss } from '@/hooks/useBackdropDismiss'
 import GeneralSettingsPage from './GeneralSettingsPage'
 import AppearancePage from './AppearancePage'
@@ -29,6 +30,13 @@ export default function SettingsDialog() {
   const t = useT()
   const navigate = useNavigate()
   const [activeView, setActiveView] = useState<SettingsView>('general')
+
+  // [自訂] 「前往設定」可能是從本彈窗的使用統計頁按的，這時路由不變、元件不會重掛，
+  // 要自己切回「一般」。依賴 key 而不是 state：state 是共用常數，連按兩次引用相同。
+  const { key: locationKey, state: locationState } = useLocation()
+  useEffect(() => {
+    if (settingsSectionFromState(locationState)) setActiveView('general')
+  }, [locationKey])
 
   const handleClose = () => {
     navigate('/')
