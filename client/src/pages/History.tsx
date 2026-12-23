@@ -23,6 +23,7 @@ import { useSlidingIndicator } from '@/components/ui/useSlidingIndicator'
 import HistoryRecordList from '@/components/history/HistoryRecordList'
 import HistoryOffNotice from '@/components/HistoryOffNotice'
 import { Feedback } from '@/components/ui/feedback'
+import { recordingToDelete } from '@/lib/recordingToDelete'
 import { historyListState, type HistoryListState } from '@/lib/localGuidance'
 import { describeExportError, exportHistory } from '@/services/exports'
 import {
@@ -445,7 +446,7 @@ export default function History() {
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState('')
   const [actionError, setActionError] = useState<TranslationKey | null>(null)
-  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<HistoryRecord | null>(null)
   const pageRef = useRef<HTMLDivElement>(null)
   const deletedIdRef = useRef<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -506,12 +507,13 @@ export default function History() {
     if (document.activeElement === document.body) pageRef.current?.focus({ preventScroll: true })
   }, [records])
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = async (asked: HistoryRecord) => {
+    const { id } = asked
     // [自訂] S71：如果錄音仍在使用或刪除失敗，保留歷史列並顯示錯誤。
     setActionError(null)
     try {
-      const record = records.find((r) => r.id === id)
-      if (record?.audioFilePath) await bridge.deleteAudioFile(record.audioFilePath)
+      const audioFilePath = recordingToDelete(asked, records)
+      if (audioFilePath) await bridge.deleteAudioFile(audioFilePath)
       await deleteHistory(id)
       deletedIdRef.current = id
       void loadRecords(debouncedKeyword, visibleCount, favoriteOnly)
@@ -761,7 +763,7 @@ export default function History() {
 
       {(records.length > 0 || EMPTY_TEXT_KEYS[listState]) && <HistoryRecordList
         records={records}
-        onDelete={setPendingDeleteId}
+        onDelete={(id) => setPendingDelete(records.find((r) => r.id === id) ?? null)}
         onToggleFavorite={handleToggleFavorite}
         onReprocess={handleReprocess}
         onEdit={handleEdit}
@@ -778,13 +780,13 @@ export default function History() {
         </div>
       )}
 
-      {pendingDeleteId && (
+      {pendingDelete && (
         <ConfirmDialog
           title={t('history.deleteTitle')}
           body={t('history.deleteBody')}
           confirmLabel={t('common.delete')}
-          onConfirm={() => void handleDelete(pendingDeleteId)}
-          onClose={() => setPendingDeleteId(null)}
+          onConfirm={() => void handleDelete(pendingDelete)}
+          onClose={() => setPendingDelete(null)}
         />
       )}
     </div>

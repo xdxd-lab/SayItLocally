@@ -1370,14 +1370,15 @@ export class RecorderOrchestrator {
         return
       case 'inserted':
         this.finishRun(runId)
+        // [自訂] AI 未完成的提示直接接手懸浮窗。先收起再顯示是兩個不保證順序的非同步指令，
+        // 提示可能一出現就被收掉，所以這裡不送收起。
         if (this.state === 'processing') {
-          this.resetToIdle()
-        } else {
+          this.resetToIdle({ keepOverlay: Boolean(options.aiNotice) })
+        } else if (!options.aiNotice) {
           // 遲到結果那條路進來時狀態已經是 idle，resetToIdle 不會執行 —— 而"仍在等結果"
           // 那條提示還掛在螢幕上。文字都插進去了，提示必須跟著收起來。
           this.overlayService.hide()
         }
-        // [自訂] 文字已經插入、錄音器也回到空閒，這時才提示，不影響貼上
         if (options.aiNotice) this.overlayService.showAiNotice(t(options.aiNotice))
         return
     }

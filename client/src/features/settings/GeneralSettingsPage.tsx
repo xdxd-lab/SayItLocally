@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Modal } from '@/components/ui/modal'
 import { shortensRetention } from '@/lib/retention'
-import { saveOrRevert } from '@/lib/saveOrRevert'
+import { createSaveGuard, type GuardedSave } from '@/lib/saveOrRevert'
 import { Tooltip } from '@/components/ui/tooltip'
 import type { MicEndpoint } from '@/services/audio'
 import { resolveMicPlan, type MicPlan } from '@/services/micRouting'
@@ -193,18 +193,22 @@ export default function GeneralSettingsPage() {
     void bridge.refreshNativeMenus().catch(() => { })
   }
   // [自訂] 寫入失敗就還原，並在那張卡片裡說明；沒存進去的值不能留在畫面上
-  const saveIn = async (group: SettingsGroup, save: () => Promise<unknown>, revert: () => void) => {
-    setSaveErrorIn(null)
-    const saved = await saveOrRevert(save, revert)
-    if (!saved) setSaveErrorIn(group)
-    return saved
+  const saveGuard = useRef(createSaveGuard()).current
+  const saveIn = async (group: SettingsGroup, key: string, change: GuardedSave) => {
+    const result = await saveGuard(key, change)
+    if (result === 'failed') setSaveErrorIn(group)
+    else if (result === 'saved') setSaveErrorIn((current) => (current === group ? null : current))
+    return result === 'saved'
   }
   const saveError = (group: SettingsGroup) => saveErrorIn === group
     && <p role="alert" className="mt-3 text-sm text-destructive">{t('settings.saveFailed')}</p>
   const toggleAutoLaunch = async () => {
     const next = !autoLaunch
-    setAutoLaunch(next)
-    await saveIn('app', () => bridge.setAutoLaunch(next), () => setAutoLaunch(!next))
+    await saveIn('app', 'autoLaunch', {
+      apply: () => setAutoLaunch(next),
+      save: () => bridge.setAutoLaunch(next),
+      revert: () => setAutoLaunch(!next),
+    })
   }
   const handleMicChange = async (deviceId: string) => {
     if (!microphone.current) return
@@ -213,13 +217,19 @@ export default function GeneralSettingsPage() {
   }
   const toggleMuteSystemAudio = async () => {
     const next = !muteSystemAudio
-    setMuteSystemAudio(next)
-    if (await saveIn('prefs', () => setSetting('muteSystemAudioWhileRecording', next), () => setMuteSystemAudio(!next))) await refreshRecorderSettings()
+    if (await saveIn('prefs', 'muteSystemAudioWhileRecording', {
+      apply: () => setMuteSystemAudio(next),
+      save: () => setSetting('muteSystemAudioWhileRecording', next),
+      revert: () => setMuteSystemAudio(!next),
+    })) await refreshRecorderSettings()
   }
   const toggleProtectClipboard = async () => {
     const next = !protectClipboard
-    setProtectClipboard(next)
-    if (await saveIn('prefs', () => setSetting('protectClipboard', next), () => setProtectClipboard(!next))) await refreshRecorderSettings()
+    if (await saveIn('prefs', 'protectClipboard', {
+      apply: () => setProtectClipboard(next),
+      save: () => setSetting('protectClipboard', next),
+      revert: () => setProtectClipboard(!next),
+    })) await refreshRecorderSettings()
   }
   // [自訂] S61：關閉後預設保留舊資料。清除必須再確認一次。
   const toggleHistoryEnabled = async () => {
@@ -266,18 +276,27 @@ export default function GeneralSettingsPage() {
   }
   const toggleAudioRetention = async () => {
     const next = !audioRetentionEnabled
-    setAudioRetentionEnabled(next)
-    await saveIn('audio', () => setSetting('audioRetentionEnabled', next), () => setAudioRetentionEnabled(!next))
+    await saveIn('audio', 'audioRetentionEnabled', {
+      apply: () => setAudioRetentionEnabled(next),
+      save: () => setSetting('audioRetentionEnabled', next),
+      revert: () => setAudioRetentionEnabled(!next),
+    })
   }
   const toggleReadySound = async () => {
     const next = !readySoundEnabled
-    setReadySoundEnabled(next)
-    if (await saveIn('prefs', () => setSetting('readySoundEnabled', next), () => setReadySoundEnabled(!next))) await refreshRecorderSettings()
+    if (await saveIn('prefs', 'readySoundEnabled', {
+      apply: () => setReadySoundEnabled(next),
+      save: () => setSetting('readySoundEnabled', next),
+      revert: () => setReadySoundEnabled(!next),
+    })) await refreshRecorderSettings()
   }
   const handleAudioRetentionDaysChange = async (value: number) => {
     const previous = audioRetentionDays
-    setAudioRetentionDays(value)
-    await saveIn('audio', () => setSetting('audioRetentionDays', value), () => setAudioRetentionDays(previous))
+    await saveIn('audio', 'audioRetentionDays', {
+      apply: () => setAudioRetentionDays(value),
+      save: () => setSetting('audioRetentionDays', value),
+      revert: () => setAudioRetentionDays(previous),
+    })
   }
   // [自訂] 縮短保留時長後，背景清理最慢 15 分鐘就會永久刪除過期的錄音，所以先確認
   const requestAudioRetentionDays = (value: number) => {
@@ -286,20 +305,29 @@ export default function GeneralSettingsPage() {
   }
   const handleLogRetentionDaysChange = async (value: number) => {
     const previous = logRetentionDays
-    setLogRetentionDays(value)
-    await saveIn('log', () => setSetting('logRetentionDays', value), () => setLogRetentionDays(previous))
+    await saveIn('log', 'logRetentionDays', {
+      apply: () => setLogRetentionDays(value),
+      save: () => setSetting('logRetentionDays', value),
+      revert: () => setLogRetentionDays(previous),
+    })
   }
   const handlePTTChange = async (value: string) => {
     const previous = pttKey
-    setPttKey(value)
-    if (!await saveIn('shortcuts', () => setSetting('shortcutPTT', value), () => setPttKey(previous))) return
+    if (!await saveIn('shortcuts', 'shortcutPTT', {
+      apply: () => setPttKey(value),
+      save: () => setSetting('shortcutPTT', value),
+      revert: () => setPttKey(previous),
+    })) return
     bridge.notifyShortcutsChanged()
     refreshPTTSetting()
   }
   const handleHandsFreeChange = async (value: string) => {
     const previous = handsFreeKey
-    setHandsFreeKey(value)
-    if (!await saveIn('shortcuts', () => setSetting('shortcutHandsFree', value), () => setHandsFreeKey(previous))) return
+    if (!await saveIn('shortcuts', 'shortcutHandsFree', {
+      apply: () => setHandsFreeKey(value),
+      save: () => setSetting('shortcutHandsFree', value),
+      revert: () => setHandsFreeKey(previous),
+    })) return
     bridge.notifyShortcutsChanged()
     refreshPTTSetting()
   }

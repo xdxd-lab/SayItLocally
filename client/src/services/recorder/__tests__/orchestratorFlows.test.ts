@@ -447,13 +447,14 @@ describe('RecorderOrchestrator AI 未完成的提示', () => {
     await flush(60)
   }
 
-  it.each(['failed', 'unavailable'])('AI 狀態為 %s：照常插入原文，插入後才提示，且沒有立刻收起', async (aiStatus) => {
+  it.each(['failed', 'unavailable'])('AI 狀態為 %s：照常插入原文，插入後才提示，且不送出收起指令', async (aiStatus) => {
     await finish({ aiStatus })
     expect(vi.mocked(bridge.pasteText).mock.calls[0][0]).toBe('你好世界')
     expect(toasts()).toEqual(['overlay.toastAiFailed'])
     const shownAt = Math.max(...vi.mocked(bridge.presentOverlay).mock.invocationCallOrder)
     expect(shownAt).toBeGreaterThan(vi.mocked(bridge.pasteText).mock.invocationCallOrder[0])
-    expect(vi.mocked(bridge.hideOverlay).mock.invocationCallOrder.every((order) => order < shownAt)).toBe(true)
+    // 收起與顯示是兩個不保證順序的指令，只要送過收起，提示就可能被蓋掉
+    expect(bridge.hideOverlay).not.toHaveBeenCalled()
     expect(orch.getState()).toBe('idle')
   })
 
@@ -461,6 +462,7 @@ describe('RecorderOrchestrator AI 未完成的提示', () => {
     await finish({ aiStatus })
     expect(bridge.pasteText).toHaveBeenCalledTimes(1)
     expect(toasts()).toEqual([])
+    expect(bridge.hideOverlay).toHaveBeenCalled()
   })
 
   it('沒插進去而顯示結果卡時，不用提示蓋掉卡片', async () => {
@@ -497,7 +499,8 @@ describe('RecorderOrchestrator 超時與遲到結果', () => {
     expect(bridge.pasteText).toHaveBeenCalledTimes(1)
     expect(store.history).toHaveLength(1)
     expect(store.history[0]).toMatchObject({ asrText: '遲到了' })
-    expect(lastPresented()).toBe('toast') // AI 未完成的提示沒被收起動作蓋掉
+    expect(lastPresented()).toBe('toast')
+    expect(bridge.hideOverlay).not.toHaveBeenCalled() // 遲到結果也不送收起，免得蓋掉提示
 
     // 寬限期結束後不應再補一條超時記錄
     await vi.advanceTimersByTimeAsync(16_000)
