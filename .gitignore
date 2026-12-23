@@ -26,7 +26,6 @@ client/src-tauri/transcribe-libs/
 .kiro/
 
 # ── Claude Code ──
-CLAUDE.md
 .claude/
 .agents/
 
