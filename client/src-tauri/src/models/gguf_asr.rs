@@ -63,6 +63,8 @@ pub(crate) struct Loaded {
     /// `localAsr.language`（只有 auto/zh/en/ja/ko）不能直接透傳，得按這份清單
     /// 解析成模型真正認識的那個串。詳見 `resolve_language`。
     languages: Vec<String>,
+    /// 一個標點都沒給時要不要重試。只有 Fun-ASR Nano 需要，見 `restore_punctuation`。
+    punct_retry: bool,
     session: Session,
 }
 
@@ -494,7 +496,7 @@ fn ensure_loaded(model_id: &str, accelerator: &str, gpu_device: &str) -> Result<
     let supports_itn = model.supports(Feature::Itn);
     let supports_pnc = model.supports(Feature::Pnc);
     let session = model
-        .session_with(&SessionOptions::default())
+        .session_with(&SessionOptions { n_threads: cpu_threads(), ..Default::default() })
         .map_err(|e| format!("Failed to create session ({}): {}", model_id, e))?;
 
     let max_audio_ms = session
@@ -512,6 +514,7 @@ fn ensure_loaded(model_id: &str, accelerator: &str, gpu_device: &str) -> Result<
         supports_itn,
         supports_pnc,
         languages,
+        punct_retry: arch == "funasr_nano",
         session,
     };
     let load_ms = start.elapsed().as_millis();
@@ -541,6 +544,23 @@ fn ensure_loaded(model_id: &str, accelerator: &str, gpu_device: &str) -> Result<
     // 剛載入完成、馬上要用於推理的模型。
     touch_activity();
     Ok(())
+}
+
+/// 跑在 CPU 上的那部分運算用幾個執行緒。
+///
+/// 庫預設是可用的邏輯核數、最多 8，在 Apple Silicon 上會把一部分工作分給能效核，
+/// 而 ggml 每一步都要等所有執行緒到齊，慢的核心會拖住整步。所以取性能核數，上限 8。
+/// 傳回 0 表示交給庫預設，查不到核數及非 macOS 平台都是如此。
+fn cpu_threads() -> i32 {
+    #[cfg(target_os = "macos")]
+    let cores = crate::platform::macos::sysinfo::performance_core_count();
+    #[cfg(not(target_os = "macos"))]
+    let cores = None;
+    threads_for(cores)
+}
+
+fn threads_for(performance_cores: Option<u32>) -> i32 {
+    performance_cores.map_or(0, |n| n.clamp(1, 8) as i32)
 }
 
 /// 一小段真實中文語音，編進二進位制裡專門用於預熱（97 KB，就是 benchmark 用的那條）。
@@ -688,15 +708,31 @@ fn transcribe_with_cache(
     Ok(out)
 }
 
-/// 把分段識別出的一段文字接到結果後面。前一段沒以標點收尾時補一個空格，
-/// 免得兩段英文粘成一個詞。超上限分段和 local_asr 按停頓切塊共用這一份。
+/// 書寫時不用空格分詞的字元：漢字、假名、中日文標點與全形字元。韓文用空格分詞，不在此列。
+fn is_unspaced_script(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x3000..=0x30FF // 中日文標點、平假名、片假名
+            | 0x3400..=0x4DBF // 漢字擴充 A
+            | 0x4E00..=0x9FFF // 基本漢字
+            | 0xF900..=0xFAFF // 相容漢字
+            | 0xFF00..=0xFFEF // 全形字元
+            | 0x20000..=0x323AF // 漢字擴充 B 之後
+    )
+}
+
+/// 把分段識別出的一段文字接到結果後面。超上限分段和 local_asr 按停頓切塊共用這一份。
+///
+/// 切口兩邊都用空格分詞（英文等）才補空格；有一邊是漢字、假名或全形標點就直接接上。
 pub(crate) fn append_segment_text(out: &mut String, text: &str) {
     let t = text.trim();
     if t.is_empty() {
         return;
     }
-    if !out.is_empty() && !out.ends_with(|c: char| "，。！？、,.!?".contains(c)) {
-        out.push(' ');
+    if let (Some(prev), Some(next)) = (out.chars().last(), t.chars().next()) {
+        if !is_unspaced_script(prev) && !is_unspaced_script(next) {
+            out.push(' ');
+        }
     }
     out.push_str(t);
 }
@@ -802,10 +838,95 @@ pub fn transcribe(
     samples: &[f32],
     sample_rate: usize,
 ) -> Result<String, String> {
-    with_gpu_fallback(model_id, accelerator, gpu_device, |accel| {
-        ensure_loaded(model_id, accel, gpu_device)?;
-        transcribe_with_cache(samples, sample_rate, language)
-    })
+    let run = |samples: &[f32]| {
+        with_gpu_fallback(model_id, accelerator, gpu_device, |accel| {
+            ensure_loaded(model_id, accel, gpu_device)?;
+            transcribe_with_cache(samples, sample_rate, language)
+        })
+    };
+    let text = run(samples)?;
+    if !needs_punctuation_retry(&text) || !loaded_model_retries_punctuation(model_id) {
+        return Ok(text);
+    }
+    Ok(restore_punctuation(text, || {
+        run(&samples[super::local_vad::tight_speech_range(samples, sample_rate)])
+    }))
+}
+
+/// 少於這麼多個字時沒有標點很正常，不重試。
+const PUNCT_RETRY_MIN_CHARS: usize = 12;
+
+/// 只留文字本身：去掉標點和空格、統一小寫，用來比較兩次辨識的內容。
+fn spoken_chars(text: &str) -> Vec<char> {
+    text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+fn has_punctuation(text: &str) -> bool {
+    text.chars().any(|c| "，。！？、；：,.!?;:".contains(c))
+}
+
+fn needs_punctuation_retry(text: &str) -> bool {
+    !has_punctuation(text) && spoken_chars(text).len() >= PUNCT_RETRY_MIN_CHARS
+}
+
+fn loaded_model_retries_punctuation(model_id: &str) -> bool {
+    CACHE
+        .lock()
+        .map(|cache| cache.as_ref().is_some_and(|e| e.model_id == model_id && e.punct_retry))
+        .unwrap_or(false)
+}
+
+/// 重試的結果能不能用：有標點，而且說的還是同一段話。
+///
+/// 必須比對內容：收緊靜音後標點會回來，但模型偶爾給出第一個句號就結束，後半段整個丟掉。
+/// 丟字比沒有標點嚴重得多。
+fn accept_punctuated(original: &str, retry: &str) -> bool {
+    if !has_punctuation(retry) {
+        return false;
+    }
+    let (a, b) = (spoken_chars(original), spoken_chars(retry));
+    if b.len() * 10 < a.len() * 9 {
+        return false;
+    }
+    // 編輯距離不超過原文字數的五分之一
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.iter().enumerate() {
+        let mut diagonal = row[0];
+        row[0] = i + 1;
+        for (j, y) in b.iter().enumerate() {
+            let replaced = diagonal + usize::from(x != y);
+            diagonal = row[j + 1];
+            row[j + 1] = replaced.min(row[j] + 1).min(diagonal + 1);
+        }
+    }
+    row[b.len()] * 5 <= a.len()
+}
+
+/// 辨識結果一個標點都沒有時，收緊首尾靜音再辨識一次，內容相符才採用。
+///
+/// Fun-ASR Nano 的標點不是全有就是全無，而且對首尾靜音很敏感（上游以真實錄音比對所得）。
+/// 原本的結果是底，重試只用來補標點，失敗或內容不符都保留原結果。這裡處理的是原始辨識文字，
+/// 轉成台灣正體仍由呼叫端負責（見 `local_asr::assemble_transcript`）。
+fn restore_punctuation(text: String, retry: impl FnOnce() -> Result<String, String>) -> String {
+    let started = Instant::now();
+    match retry() {
+        Ok(candidate) => {
+            let adopted = accept_punctuated(&text, &candidate);
+            // 只記字數，不記文字
+            log::info!(
+                "[punct-retry] adopted={} chars={} retry_chars={} elapsed={}ms",
+                adopted,
+                spoken_chars(&text).len(),
+                spoken_chars(&candidate).len(),
+                started.elapsed().as_millis()
+            );
+            if adopted { candidate } else { text }
+        }
+        Err(e) => {
+            log::warn!("[punct-retry] failed, keeping the first result: {}", e);
+            text
+        }
+    }
 }
 
 // ── 空閒解除安裝 ──
@@ -927,6 +1048,66 @@ mod tests {
 
     fn read_test_wav() -> Vec<f32> {
         read_wav("test_zh.wav")
+    }
+
+    #[test]
+    fn segment_texts_join_without_spaces_between_chinese() {
+        let join = |parts: &[&str]| {
+            let mut out = String::new();
+            for part in parts {
+                append_segment_text(&mut out, part);
+            }
+            out
+        };
+        // 中文塊沒以標點收尾：直接接上，不在漢字之間插空格
+        assert_eq!(join(&["語音輸入法測試成功", "語音輸入法"]), "語音輸入法測試成功語音輸入法");
+        assert_eq!(join(&["測試成功。", "下一句"]), "測試成功。下一句");
+        // 兩邊都用空格分詞才補空格，句號後面也補
+        assert_eq!(join(&["hello", "world"]), "hello world");
+        assert_eq!(join(&["First one.", "Second one."]), "First one. Second one.");
+        assert_eq!(join(&["안녕하세요", "반갑습니다"]), "안녕하세요 반갑습니다");
+        // 中英混排的切口：有一邊是漢字就不補
+        assert_eq!(join(&["開啟 SayIt", "然後說話"]), "開啟 SayIt然後說話");
+        assert_eq!(join(&["", "  ", "單獨一段 "]), "單獨一段");
+    }
+
+    #[test]
+    fn punctuation_retry_is_adopted_only_for_the_same_words() {
+        let plain = "目前的更新日誌上面還是有英文我看之前的都是沒有英文的";
+        let punctuated = "目前的更新日誌上面還是有英文，我看之前的都是沒有英文的。";
+        assert!(accept_punctuated(plain, punctuated));
+        // 個別字認得不同可以接受
+        assert!(accept_punctuated(plain, "目前的更新日誌上還是有英文，我看之前都是沒有英文的。"));
+        // 給出第一個句號就結束、後半段丟了：不能用
+        assert!(!accept_punctuated(plain, "目前的更新日誌上面還是有英文。"));
+        // 仍然沒有標點，或者內容完全變了
+        assert!(!accept_punctuated(plain, plain));
+        assert!(!accept_punctuated(plain, "今天下午三點在會議室開會，請大家帶上電腦和上週的那份報表。"));
+        assert!(!accept_punctuated(plain, ""));
+
+        let restore = |result: Result<&str, &str>| {
+            restore_punctuation(plain.into(), || result.map(String::from).map_err(String::from))
+        };
+        assert_eq!(restore(Ok(punctuated)), punctuated);
+        assert_eq!(restore(Ok("目前的更新日誌上面還是有英文。")), plain);
+        assert_eq!(restore(Err("Inference failed")), plain, "重試失敗不能丟掉原結果");
+    }
+
+    #[test]
+    fn punctuation_retry_skips_short_or_punctuated_text() {
+        assert!(needs_punctuation_retry("目前的更新日誌上面還是有英文"));
+        assert!(!needs_punctuation_retry("目前的更新日誌，上面還是有英文"));
+        assert!(!needs_punctuation_retry("語音輸入法測試成功"));
+        assert!(!needs_punctuation_retry(""));
+    }
+
+    #[test]
+    fn cpu_threads_follow_performance_cores_up_to_eight() {
+        assert_eq!(threads_for(Some(4)), 4);
+        assert_eq!(threads_for(Some(10)), 8);
+        assert_eq!(threads_for(None), 0, "查不到核數時交給庫預設");
+        #[cfg(target_os = "macos")]
+        assert!((1..=8).contains(&cpu_threads()));
     }
 
     /// 英文測試音訊。純英文模型（parakeet-unified-en）在中文音訊上輸出**空字串**，

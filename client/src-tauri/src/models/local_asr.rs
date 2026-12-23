@@ -365,7 +365,7 @@ mod tests {
             "\u{4eca}\u{65e5}\u{306f}".to_string(),
             " \u{6d4b}\u{8bd5}\u{3002} ".to_string(),
         ];
-        assert_eq!(assemble_transcript(&parts, "auto"), "軟體 \u{4eca}\u{65e5}\u{306f} 測試。");
+        assert_eq!(assemble_transcript(&parts, "auto"), "軟體\u{4eca}\u{65e5}\u{306f}測試。");
         assert_eq!(assemble_transcript(&parts[..1], "ja"), "\u{8f6f}\u{4ef6}");
         assert_eq!(assemble_transcript(&[], "auto"), "");
     }
