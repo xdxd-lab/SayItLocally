@@ -430,7 +430,7 @@ export default function WelcomeGuide({ onComplete }: WelcomeGuideProps) {
 
             {/* 按鍵沒被採納時必須說清為什麼：不然使用者只看到"按了沒變化" */}
             {captureError && (
-              <p role="alert" className="mt-4 text-xs text-destructive">{captureError}</p>
+              <p role="alert" className="mt-4 text-xs text-destructive-strong">{captureError}</p>
             )}
             {!keyConfirmed && !captureError && (
               <p className="mt-4 text-xs text-muted-foreground/60">

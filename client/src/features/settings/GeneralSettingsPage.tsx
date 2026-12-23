@@ -201,7 +201,7 @@ export default function GeneralSettingsPage() {
     return result === 'saved'
   }
   const saveError = (group: SettingsGroup) => saveErrorIn === group
-    && <p role="alert" className="mt-3 text-sm text-destructive">{t('settings.saveFailed')}</p>
+    && <p role="alert" className="mt-3 text-sm text-destructive-strong">{t('settings.saveFailed')}</p>
   const toggleAutoLaunch = async () => {
     const next = !autoLaunch
     await saveIn('app', 'autoLaunch', {
@@ -486,7 +486,7 @@ export default function GeneralSettingsPage() {
               </div>
               <Switch labelledBy="settings-history-heading" checked={historyEnabled} onChange={() => void toggleHistoryEnabled()} disabled={historyBusy || retainedHistory !== null} noAnimation={!animate} hidden={!ready} />
             </div>
-            {historyError && <p role="alert" className="mt-3 text-sm text-destructive">{t(historyError)}</p>}
+            {historyError && <p role="alert" className="mt-3 text-sm text-destructive-strong">{t(historyError)}</p>}
             {retainedHistory && (
               <Modal
                 key={String(confirmHistoryClear)}

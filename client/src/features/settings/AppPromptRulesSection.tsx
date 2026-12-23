@@ -454,7 +454,7 @@ export default function AppPromptRulesSection({
                         ) : (
                           <button
                             onClick={() => setDeletingId(rule.id)}
-                            className="inline-flex items-center gap-1.5 rounded-md border bg-card px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                            className="inline-flex items-center gap-1.5 rounded-md border bg-card px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive-strong"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                             {t('appPrompt.delete')}

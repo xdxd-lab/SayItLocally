@@ -26,7 +26,7 @@ const claude: ThemeDefinition = {
     '--secondary': '37 22% 90%',         // #eeece7 暖灰
     '--secondary-foreground': '25 8% 20%',
     '--muted': '37 22% 90%',
-    '--muted-foreground': '25 6% 50%',   // #877f76 中棕
+    '--muted-foreground': '25 6% 40%',   // #6c6560 中棕
     '--accent': '37 22% 90%',
     '--accent-foreground': '25 8% 20%',
     '--destructive': '0 72% 51%',
@@ -42,10 +42,10 @@ const claude: ThemeDefinition = {
     '--sidebar-border': '37 18% 84%',
     '--sidebar-item-active-bg': '37 22% 86%',
     '--sidebar-item-hover-bg': '37 22% 88%',
-    '--sidebar-text': '25 6% 50%',
+    '--sidebar-text': '25 6% 40%',
     '--sidebar-text-active': '25 8% 20%',
     '--titlebar-bg': '37 22% 92%',
-    '--titlebar-text': '25 6% 50%',
+    '--titlebar-text': '25 6% 40%',
     '--titlebar-close-hover-bg': '0 72% 51%',
     '--titlebar-close-hover-text': '0 0% 100%',
 

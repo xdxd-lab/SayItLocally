@@ -426,7 +426,7 @@ export default function DiagnosticsReportPanel({ embedded = false }: Diagnostics
             {(errorMessage || !imageValidation.valid) && (
               <div className="flex items-start gap-2 rounded-md bg-destructive/10 p-3 text-sm">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-                <div className="text-destructive">{errorMessage || imageValidation.errors[0]}</div>
+                <div className="text-destructive-strong">{errorMessage || imageValidation.errors[0]}</div>
               </div>
             )}
 

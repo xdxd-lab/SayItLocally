@@ -283,7 +283,7 @@ function HistoryItem({
                 />
                 <span className="mt-1 inline-block text-[11px] text-muted-foreground/50">{t('record.editHint')}</span>
                 {editFailed && (
-                  <p role="alert" className="mt-1 text-xs text-destructive">
+                  <p role="alert" className="mt-1 text-xs text-destructive-strong">
                     {t('history.saveFailed')}{' '}
                     <button type="button" onClick={() => void commitEdit()} className="underline underline-offset-2">{t('common.retry')}</button>
                   </p>
@@ -546,12 +546,12 @@ function HistoryItem({
                   </div>
                 )}
                 {downloadStatus === 'fail' && downloadPath && (
-                  <div className="col-span-2 mt-1 text-xs text-destructive break-all">
+                  <div className="col-span-2 mt-1 text-xs text-destructive-strong break-all">
                     {t('record.downloadFailed', { path: downloadPath })}
                   </div>
                 )}
                 {reprocessError && !reprocessing && (
-                  <div role="alert" className="col-span-2 mt-1 text-xs text-destructive break-all">
+                  <div role="alert" className="col-span-2 mt-1 text-xs text-destructive-strong break-all">
                     {t('record.reprocessFailed', { reason: reprocessError })}
                   </div>
                 )}

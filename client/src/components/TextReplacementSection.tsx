@@ -189,7 +189,7 @@ export default function TextReplacementSection() {
             </Button>
           </div>
         )}
-        {duplicate && <p role="alert" className="mt-2 text-xs text-destructive">{t('textReplace.duplicate')}</p>}
+        {duplicate && <p role="alert" className="mt-2 text-xs text-destructive-strong">{t('textReplace.duplicate')}</p>}
 
         {/* 批量添加 */}
         {batchMode && (

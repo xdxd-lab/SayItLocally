@@ -27,7 +27,7 @@ const teal: ThemeDefinition = {
     '--secondary': '40 16% 90%',           // #ece9e1
     '--secondary-foreground': '220 13% 18%',
     '--muted': '40 16% 90%',
-    '--muted-foreground': '220 9% 46%',
+    '--muted-foreground': '220 9% 42%',
     '--accent': '175 14% 91%',            // 淺青灰
     '--accent-foreground': '220 13% 18%',
     '--destructive': '0 72% 51%',
@@ -43,10 +43,10 @@ const teal: ThemeDefinition = {
     '--sidebar-border': '36 22% 85%',
     '--sidebar-item-active-bg': '175 16% 87%',
     '--sidebar-item-hover-bg': '40 14% 88%',
-    '--sidebar-text': '220 9% 46%',
+    '--sidebar-text': '220 9% 42%',
     '--sidebar-text-active': '182 80% 26%',
     '--titlebar-bg': '40 16% 90%',
-    '--titlebar-text': '220 9% 46%',
+    '--titlebar-text': '220 9% 42%',
     '--titlebar-close-hover-bg': '0 72% 51%',
     '--titlebar-close-hover-text': '0 0% 100%',
 

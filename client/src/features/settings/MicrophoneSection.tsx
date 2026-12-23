@@ -12,7 +12,7 @@ import type { MicVolumeLevel } from './settingsMicrophone'
 /** 存 key 而不是文案：這是模組級常量，只求值一次，存好的中文串切語言時不會變。 */
 const VOLUME_CONFIG: Record<MicVolumeLevel, { labelKey: TranslationKey | null; color: string; descKey: TranslationKey | null }> = {
   idle: { labelKey: null, color: '', descKey: null },
-  silent: { labelKey: 'mic.level.silent', color: 'text-destructive', descKey: 'mic.level.silentDesc' },
+  silent: { labelKey: 'mic.level.silent', color: 'text-destructive-strong', descKey: 'mic.level.silentDesc' },
   low: { labelKey: 'mic.level.low', color: 'text-amber-500', descKey: 'mic.level.lowDesc' },
   normal: { labelKey: 'mic.level.normal', color: 'text-emerald-500', descKey: 'mic.level.normalDesc' },
 }
@@ -102,7 +102,7 @@ export default function MicrophoneSection({
           )}
 
           {errorMessage && !testing && (
-            <p className="text-xs text-destructive">{errorMessage}</p>
+            <p className="text-xs text-destructive-strong">{errorMessage}</p>
           )}
         </div>
       </CardContent>

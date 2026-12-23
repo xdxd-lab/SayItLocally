@@ -87,7 +87,7 @@ export default function CorruptDbCopiesSection() {
 
   return (
     <>
-      {error && <p role="alert" className="text-sm text-destructive">{t(error)}</p>}
+      {error && <p role="alert" className="text-sm text-destructive-strong">{t(error)}</p>}
       {(copies.length > 0 || protectedRecordings) && (
         <Card>
           <CardContent className="space-y-4 p-6">

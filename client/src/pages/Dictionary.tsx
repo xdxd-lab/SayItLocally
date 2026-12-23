@@ -824,7 +824,7 @@ export default function Dictionary() {
                             <button
                               type="button"
                               onClick={() => { setResetArmedKey(null); void resetBuiltinSet(key) }}
-                              className="rounded px-1.5 py-1 text-xs text-destructive transition-colors hover:bg-destructive/10"
+                              className="rounded px-1.5 py-1 text-xs text-destructive-strong transition-colors hover:bg-destructive/10"
                             >
                               {t('dict.resetConfirm')}
                             </button>

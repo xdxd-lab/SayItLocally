@@ -22,15 +22,15 @@ const dark: ThemeDefinition = {
     '--card': '0 0% 15%',
     '--card-foreground': '0 0% 90%',
     '--primary': '210 60% 58%',            // VS Code 藍
-    '--primary-foreground': '0 0% 100%',
+    '--primary-foreground': '210 50% 8%',
     '--secondary': '0 0% 18%',
     '--secondary-foreground': '0 0% 88%',
     '--muted': '0 0% 18%',
     '--muted-foreground': '0 0% 65%',
     '--accent': '0 0% 20%',
     '--accent-foreground': '0 0% 90%',
-    '--destructive': '0 60% 55%',
-    '--destructive-foreground': '0 0% 95%',
+    '--destructive': '0 60% 54%',
+    '--destructive-foreground': '0 0% 100%',
     '--destructive-strong': '0 70% 68%',    // #1f1f1f 底 5.6:1
     '--border': '0 0% 22%',
     '--input': '0 0% 22%',
