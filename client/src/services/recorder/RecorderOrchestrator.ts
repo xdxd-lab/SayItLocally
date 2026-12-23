@@ -46,6 +46,7 @@ import { AudioArchiveService } from './AudioArchiveService'
 import { MicLevelMonitor } from './MicLevelMonitor'
 import { HistoryWriter, type HistoryMetadata } from './HistoryWriter'
 import { RunState } from './RunState'
+import { aiNoticeKey } from './aiNotice'
 import { InsertionController } from './InsertionController'
 import { defaultRecordingSettings, type RecordingSettings } from './RecordingSettings'
 import { createDefaultUserStats } from '../personalization/defaults'
@@ -64,7 +65,7 @@ import {
   isModifierPTTSetting as _isModifierPTTSetting,
   computeProcessingTimeoutMs as _computeProcessingTimeoutMs,
 } from './helpers'
-import { t } from '@/i18n'
+import { t, type TranslationKey } from '@/i18n'
 import { describeProviderError } from '@/lib/errorMessages'
 import { cleanActiveMicLabel, describeMicSource, micSourceChanged } from './micSourceReminder'
 import {
@@ -1315,7 +1316,7 @@ export class RecorderOrchestrator {
 
   private async handleTextInsertion(
     text: string,
-    options: { allowWhenIdle?: boolean; runId: number; probeResult?: ProbeResult | null },
+    options: { allowWhenIdle?: boolean; runId: number; probeResult?: ProbeResult | null; aiNotice?: TranslationKey | null },
   ) {
     const { runId } = options
     const allowWhenIdle = options.allowWhenIdle === true
@@ -1376,6 +1377,8 @@ export class RecorderOrchestrator {
           // 那條提示還掛在螢幕上。文字都插進去了，提示必須跟著收起來。
           this.overlayService.hide()
         }
+        // [自訂] 文字已經插入、錄音器也回到空閒，這時才提示，不影響貼上
+        if (options.aiNotice) this.overlayService.showAiNotice(t(options.aiNotice))
         return
     }
   }
@@ -2422,6 +2425,7 @@ export class RecorderOrchestrator {
         allowWhenIdle: options.allowInsertionWhenIdle,
         runId,
         probeResult: context.probeResult,
+        aiNotice: aiNoticeKey(result.aiStatus, !selectedEditWasApplied),
       })
     } catch (error) {
       if (!this.isRunCurrent(runId)) return

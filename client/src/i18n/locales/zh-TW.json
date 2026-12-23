@@ -86,6 +86,8 @@
   "overlay.toastPresetSwitched": "已切換到「{name}」",
   "overlay.toastAiCleanupOn": "AI 整理已開啟",
   "overlay.toastAiCleanupOff": "AI 整理已關閉",
+  "overlay.toastAiFailed": "AI 整理未完成，已插入原始辨識文字",
+  "overlay.toastAiSelectionUnchanged": "AI 未完成，選取的文字保持原樣",
   "overlay.toastNoSpeech": "未偵測到有效聲音",
   "overlay.toastNoText": "沒有辨識出文字",
   "overlay.toastCanceled": "已取消",

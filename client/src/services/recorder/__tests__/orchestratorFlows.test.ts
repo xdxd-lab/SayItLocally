@@ -186,6 +186,12 @@ function overlayStates(): string[] {
   return calls.map((c) => String((c[0] as { state?: string })?.state ?? ''))
 }
 
+/** 最後一次要求懸浮窗顯示的狀態（overlayStates 把兩種呼叫接在一起，不是時間順序）。 */
+function lastPresented(): string | undefined {
+  const calls = vi.mocked(bridge.presentOverlay).mock.calls
+  return (calls[calls.length - 1]?.[0] as { state?: string } | undefined)?.state
+}
+
 function finalResult(text: string, extra: Record<string, unknown> = {}) {
   return {
     asrText: text,
@@ -427,6 +433,44 @@ describe('RecorderOrchestrator 失敗與邊界路徑', () => {
   })
 })
 
+describe('RecorderOrchestrator AI 未完成的提示', () => {
+  const toasts = () => vi.mocked(bridge.presentOverlay).mock.calls
+    .map((c) => c[0] as { state?: string; toastText?: string })
+    .filter((p) => p.state === 'toast').map((p) => p.toastText)
+
+  async function finish(extra: Record<string, unknown>) {
+    await startedOrchestrator()
+    await recordAndRelease(2)
+    provider.callbacks!.onFinal(finalResult('你好世界', extra))
+    await flush(60)
+    provider.callbacks!.onDone()
+    await flush(60)
+  }
+
+  it.each(['failed', 'unavailable'])('AI 狀態為 %s：照常插入原文，插入後才提示，且沒有立刻收起', async (aiStatus) => {
+    await finish({ aiStatus })
+    expect(vi.mocked(bridge.pasteText).mock.calls[0][0]).toBe('你好世界')
+    expect(toasts()).toEqual(['overlay.toastAiFailed'])
+    const shownAt = Math.max(...vi.mocked(bridge.presentOverlay).mock.invocationCallOrder)
+    expect(shownAt).toBeGreaterThan(vi.mocked(bridge.pasteText).mock.invocationCallOrder[0])
+    expect(vi.mocked(bridge.hideOverlay).mock.invocationCallOrder.every((order) => order < shownAt)).toBe(true)
+    expect(orch.getState()).toBe('idle')
+  })
+
+  it.each(['skipped', 'applied', undefined])('AI 狀態為 %s：不提示', async (aiStatus) => {
+    await finish({ aiStatus })
+    expect(bridge.pasteText).toHaveBeenCalledTimes(1)
+    expect(toasts()).toEqual([])
+  })
+
+  it('沒插進去而顯示結果卡時，不用提示蓋掉卡片', async () => {
+    h.state.probe = { ...h.state.probe, editable: false }
+    await finish({ aiStatus: 'failed' })
+    expect(lastPresented()).toBe('fallback')
+    expect(toasts()).toEqual([])
+  })
+})
+
 describe('RecorderOrchestrator 超時與遲到結果', () => {
   // 只假造定時器和 Date；performance.now 保持真實，錄音時長按喂進去的取樣數算。
   // 超時兜底裡用的是 window.setTimeout；測試環境沒有 window，指向全域性物件即可拿到假定時器。
@@ -446,13 +490,14 @@ describe('RecorderOrchestrator 超時與遲到結果', () => {
     expect(orch.getState()).toBe('idle')
     expect(overlayStates()).toContain('thinking') // 寬限期提示「仍在獲取結果」
 
-    provider.callbacks!.onFinal(finalResult('遲到了'))
+    provider.callbacks!.onFinal(finalResult('遲到了', { aiStatus: 'failed' }))
     await vi.advanceTimersByTimeAsync(100)
     await flush(60)
 
     expect(bridge.pasteText).toHaveBeenCalledTimes(1)
     expect(store.history).toHaveLength(1)
     expect(store.history[0]).toMatchObject({ asrText: '遲到了' })
+    expect(lastPresented()).toBe('toast') // AI 未完成的提示沒被收起動作蓋掉
 
     // 寬限期結束後不應再補一條超時記錄
     await vi.advanceTimersByTimeAsync(16_000)

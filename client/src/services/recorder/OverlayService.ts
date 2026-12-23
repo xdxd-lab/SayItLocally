@@ -717,6 +717,21 @@ export class OverlayService {
     this.fallbackHideId = setTimeout(() => this.hide(), 1500)
   }
 
+  /** [自訂] 文字已插入但 AI 沒有完成。原本完全沒有提示，看起來像整理過了。 */
+  showAiNotice(message: string) {
+    this.currentState = 'toast'
+    this.clearMicSourceHint()
+    this.enterTransientState('off', 0)
+    void bridge.presentOverlay({
+      state: 'toast',
+      toastText: message,
+      toastTone: 'warn',
+      ...this.getCommonPayload(),
+    })
+    this.clearFallbackHideTimer()
+    this.fallbackHideId = setTimeout(() => this.hide(), 3000)
+  }
+
   /** 使用者主動取消處理後的短提示。 */
   showCanceled() {
     this.currentState = 'toast'

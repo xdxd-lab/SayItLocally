@@ -86,6 +86,8 @@
   "overlay.toastPresetSwitched": "Switched to \"{name}\"",
   "overlay.toastAiCleanupOn": "AI cleanup on",
   "overlay.toastAiCleanupOff": "AI cleanup off",
+  "overlay.toastAiFailed": "AI cleanup failed. Raw transcript inserted.",
+  "overlay.toastAiSelectionUnchanged": "AI failed. Your selection is unchanged.",
   "overlay.toastNoSpeech": "No speech detected",
   "overlay.toastNoText": "Nothing was recognized",
   "overlay.toastCanceled": "Canceled",
