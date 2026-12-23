@@ -41,6 +41,9 @@ const OVERLAY_OPTIONS: Array<{
 // 改回 true 即恢復上游行為。
 const SHOW_CLOUD_CONSOLE_LINKS = false
 
+// [自訂] 串流即時字幕只有雲端辨識支援，本機辨識下開了也沒有作用，所以不顯示。改回 true 即恢復上游行為。
+const SHOW_STREAMING_OPTION = false
+
 const CUSTOM_WAVE_SAVE_DELAY_MS = 250
 
 // 由長到短排列：從「最完整」往「最剋制」讀，比反過來更符合挑尺寸的直覺。
@@ -406,12 +409,13 @@ export default function AppearancePage() {
 
                 <div className="mt-4 flex items-center justify-between">
                   <div>
-                    <p className="text-sm font-medium">{t('appearance.showDuration')}</p>
+                    <p id="overlay-duration-label" className="text-sm font-medium">{t('appearance.showDuration')}</p>
                     <p className="text-xs text-muted-foreground">{t('appearance.showDurationDesc')}</p>
                   </div>
-                  <Switch checked={overlayShowDuration} onChange={handleToggleDuration} noAnimation={!animate} hidden={!ready} />
+                  <Switch labelledBy="overlay-duration-label" checked={overlayShowDuration} onChange={handleToggleDuration} noAnimation={!animate} hidden={!ready} />
                 </div>
 
+                {SHOW_STREAMING_OPTION && (
                 <div className="mt-4 flex items-center justify-between">
                   <div className="pr-3">
                     <div className="flex items-center gap-1.5">
@@ -440,9 +444,10 @@ ${t('appearance.streamingSetupNote')}`}
                   </div>
                   <Switch checked={streamingDisplay} onChange={handleToggleStreamingDisplay} noAnimation={!animate} hidden={!ready} />
                 </div>
+                )}
 
                 <div className="mt-4 flex justify-center">
-                  <OverlayPreview theme={overlayWaveTheme} customWave={customWave} showDuration={overlayShowDuration} barCount={OVERLAY_WIDTH_PRESETS[overlayWidth].barCount} streaming={streamingDisplay} />
+                  <OverlayPreview theme={overlayWaveTheme} customWave={customWave} showDuration={overlayShowDuration} barCount={OVERLAY_WIDTH_PRESETS[overlayWidth].barCount} streaming={SHOW_STREAMING_OPTION && streamingDisplay} />
                 </div>
               </div>
             </div>

@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useState, type ChangeEvent } from 'react'
-import { AlertCircle, CheckCircle2, ChevronDown, Download, FileArchive, Image as ImageIcon, Info, RefreshCw, Send } from 'lucide-react'
+import { AlertCircle, CheckCircle2, ChevronDown, Download, FileArchive, Image as ImageIcon, RefreshCw, Send } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Tooltip } from '@/components/ui/tooltip'
 import {
   getDiagnosticsPreview,
   MAX_DIAGNOSTIC_IMAGES,
-  MAX_DIAGNOSTIC_IMAGE_SIZE,
   submitDiagnostics,
   downloadDiagnostics,
   validateDiagnosticImages,
@@ -68,7 +67,7 @@ export default function DiagnosticsReportPanel({ embedded = false }: Diagnostics
     { value: 'overlay', label: t('diagnosticsReport.issue.overlay') },
     { value: 'ai_result', label: t('diagnosticsReport.issue.aiResult') },
     { value: 'crash', label: t('diagnosticsReport.issue.crash') },
-    { value: 'update_failed', label: t('diagnosticsReport.issue.updateFailed') },
+    // [自訂] 更新功能已停用，不列「更新失敗」
     { value: 'other', label: t('diagnosticsReport.issue.other') },
   ]
 
@@ -308,6 +307,7 @@ export default function DiagnosticsReportPanel({ embedded = false }: Diagnostics
                     <button
                       key={option.value}
                       type="button"
+                      aria-pressed={issueOccurrence === option.value}
                       onClick={() => setIssueOccurrence(option.value)}
                       className="flex items-center gap-2 text-sm text-foreground"
                     >
@@ -352,7 +352,8 @@ export default function DiagnosticsReportPanel({ embedded = false }: Diagnostics
                         <button
                           type="button"
                           onClick={() => removeImage(index)}
-                          className="absolute right-2 top-2 rounded-full bg-black/65 px-2 py-1 text-xs text-white opacity-0 transition-opacity group-hover:opacity-100"
+                          className="absolute right-2 top-2 rounded-full bg-black/65 px-2 py-1 text-xs text-white opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
+                          aria-label={t('diagnosticsReport.deleteImage', { name: image.name })}
                         >
                           {t('diagnosticsReport.delete')}
                         </button>
@@ -449,15 +450,6 @@ export default function DiagnosticsReportPanel({ embedded = false }: Diagnostics
               </div>
             )}
 
-            {/* 非伺服器模式沒有「傳送」按鈕 —— 不解釋的話使用者只會以為按鈕壞了。
-                選了問題型別才提示：一進頁面就掛一條提示純屬噪音。 */}
-            {!isServerMode && issueType && (
-              <div className="flex items-start gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <span>{t('diagnosticsReport.sendNeedsServerMode')}</span>
-              </div>
-            )}
-
             <div className="flex justify-end gap-2">
               <Button
                 variant="outline"
@@ -479,15 +471,6 @@ export default function DiagnosticsReportPanel({ embedded = false }: Diagnostics
           </div>
         </CardContent>
       </Card>
-
-      <div className="mt-4 text-xs text-muted-foreground">
-        {t('diagnosticsReport.validationStatus', {
-          status: imageValidation.valid
-            ? t('diagnosticsReport.validationPassed')
-            : imageValidation.errors[0] || t('diagnosticsReport.validationFailed'),
-          limit: (MAX_DIAGNOSTIC_IMAGE_SIZE / 1024 / 1024).toFixed(0),
-        })}
-      </div>
     </div>
   )
 }

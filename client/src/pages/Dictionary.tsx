@@ -24,6 +24,7 @@ import { cn } from '@/lib/utils'
 import * as bridge from '@/services/bridge'
 import { describeExportError, exportHotwords } from '@/services/exports'
 import { getSetting } from '@/services/store'
+import { getWorkMode } from '@/services/transcription'
 import { BUILTIN_SETS, MAX_HOTWORDS } from '@/services/hotwords/model'
 import { builtinInputKey, useHotwordsManager } from '@/services/hotwords/useHotwordsManager'
 import TextReplacementSection from '@/components/TextReplacementSection'
@@ -121,6 +122,9 @@ function deliveryMessageKey(
  * 判據全部來自執行時：工作模式 + 當前 provider + 即時字幕開關，雲端那檔直接問 Rust
  * （providers/capabilities.rs 是唯一宣告處）。前端不再自己存一份清單。
  */
+/** [自訂] 改回 true 即恢復上游的雲端熱詞對照表入口。 */
+const SHOW_CLOUD_HOTWORD_TABLE = false
+
 function HotwordDeliveryNotice({ hotwordCount }: { hotwordCount: number }) {
   const [tableOpen, setTableOpen] = useState(false)
   const [state, setState] = useState<{
@@ -139,7 +143,8 @@ function HotwordDeliveryNotice({ hotwordCount }: { hotwordCount: number }) {
     let disposed = false
 
     const load = async () => {
-      const mode = await getSetting('workMode', 'server') as string
+      // [自訂] 讀執行中的模式，不讀設定值：匯入的設定可能還寫著 server
+      const mode = getWorkMode()
 
       // 本地引擎：一條都不傳。models/ 下沒有任何熱詞通道 —— local_transcribe 的引數
       // 裡沒有熱詞那一項（只有音訊、模型、語種和計算裝置那幾個），GGML 遷移時按
@@ -248,6 +253,8 @@ function HotwordDeliveryNotice({ hotwordCount }: { hotwordCount: number }) {
           現在改成應用內開啟，表格現問 Rust 現渲染（見 HotwordSupportTable）。 */}
       <p>
         <RichText text={t(deliveryMessageKey(state.ui, state.undecidedReason))} />
+        {/* [自訂] 對照表列的是雲端服務，本 fork 用不到 */}
+        {SHOW_CLOUD_HOTWORD_TABLE && (
         <button
           type="button"
           onClick={() => setTableOpen(true)}
@@ -255,6 +262,7 @@ function HotwordDeliveryNotice({ hotwordCount }: { hotwordCount: number }) {
         >
           {t('dict.delivery.openTable')}
         </button>
+        )}
       </p>
       {/* 回落會翻轉結論的那兩家（OpenAI live / Gemini live）必須說明，否則使用者看到的
           結論會在建連失敗那一次悄悄失效，而他不會知道。 */}
