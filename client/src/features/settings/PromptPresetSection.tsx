@@ -277,16 +277,18 @@ export default function PromptPresetSection({
                     {!canMove && sortEnabled && (
                       <div aria-hidden className="-ml-1 box-content h-3.5 w-3.5 shrink-0 p-1" />
                     )}
-                    <div
+                    <span
+                      aria-hidden
                       className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${activePresetId === preset.id ? 'border-primary' : 'border-muted-foreground/40'
                         }`}
                     >
-                      {activePresetId === preset.id && <div className="h-2 w-2 rounded-full bg-primary" />}
-                    </div>
+                      {activePresetId === preset.id && <span className="h-2 w-2 rounded-full bg-primary" />}
+                    </span>
 
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <p className="text-sm font-medium">{presetName}</p>
+                        {/* [自訂] 原本只有外層 div 能點，鍵盤選不到。這裡不另寫 onClick：點擊會冒泡到外層那一個 */}
+                        <button type="button" aria-pressed={activePresetId === preset.id} className="rounded text-left text-sm font-medium">{presetName}</button>
                         {preset.builtin && (
                           <span className="rounded border px-1 text-xs text-muted-foreground">{t('promptPreset.builtin')}</span>
                         )}

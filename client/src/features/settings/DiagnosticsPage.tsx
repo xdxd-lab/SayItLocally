@@ -405,11 +405,11 @@ export default function DiagnosticsPage() {
               ) : (
                 filteredEvents().map((event, i) => (
                   <div key={`${event.time}-${i}`} className={`rounded border px-3 py-1.5 text-xs ${levelBg(event.level)}`}>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-start gap-2">
                       <span className="shrink-0 text-muted-foreground/60">{formatTime(event.time)}</span>
                       <span className={`shrink-0 font-medium uppercase ${levelColor(event.level)}`}>{event.level}</span>
                       <span className="shrink-0 text-muted-foreground">[{event.source}]</span>
-                      <span className="min-w-0 flex-1 truncate">{event.message}</span>
+                      <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{event.message}</span>
                     </div>
                   </div>
                 ))
