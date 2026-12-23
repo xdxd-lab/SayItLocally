@@ -1,6 +1,6 @@
 # SayItLocally 代理指南
 
-[crosswk/SayIt](https://github.com/crosswk/SayIt) 的個人 fork，只在本機辨識，macOS 自用。擁有者的完整決定見 [handoff/README.md](handoff/README.md) 第 2 節，隱私風險與進度見 [security/](security/README.md)。README 與 CONTRIBUTING 保留了上游的安裝、開發與貢獻說明，與本檔衝突時以本檔為準。
+[crosswk/SayIt](https://github.com/crosswk/SayIt) 的個人 fork，只在本機辨識，macOS 自用。擁有者的完整決定見 [handoff/README.md](handoff/README.md) 第 2 節，隱私風險與進度見 [security/](security/README.md)。建置與開發說明見 [README](README.md) 與 [CONTRIBUTING](CONTRIBUTING.md)，與本檔衝突時以本檔為準。
 
 ## 須先取得擁有者同意
 
@@ -45,7 +45,7 @@
 
 ```sh
 (cd client/src-tauri && cargo test --offline --locked -- --skip keyboard::macos::tests::last_input_age_is_reported)
-(cd client && ./node_modules/.bin/tsc --noEmit && npm run i18n:check && ./node_modules/.bin/vitest run)
+(cd client && ./node_modules/.bin/tsc --noEmit && npm run i18n:check && npm run lint && ./node_modules/.bin/vitest run)
 ```
 
 - 略過的 Rust 測試在本機會停住。
