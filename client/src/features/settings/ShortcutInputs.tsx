@@ -44,6 +44,11 @@ function useTransientMessage() {
 let suspendCount = 0
 let activeCaptureCancel: (() => void) | null = null
 
+/** [自訂] 是否正在錄製快速鍵。錄製時 Esc 是要錄的按鍵，不能拿來關閉設定。 */
+export function isCapturingShortcut() {
+  return activeCaptureCancel !== null
+}
+
 function isShortcutCaptureOwner(cancel: () => void) {
   return activeCaptureCancel === cancel
 }

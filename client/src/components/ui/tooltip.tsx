@@ -1,4 +1,4 @@
-import { ReactNode, useState, useRef, useLayoutEffect, useCallback } from 'react'
+import { ReactNode, type FocusEvent, useState, useRef, useLayoutEffect, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 
 interface TooltipProps {
@@ -8,15 +8,19 @@ interface TooltipProps {
   forceVisible?: boolean
   /** 'dark'（預設，短標籤）| 'light'（淺色卡片，適合較長說明文字） */
   variant?: 'dark' | 'light'
+  /** 提示框的 id，給觸發元素的 aria-describedby 用 */
+  id?: string
 }
 
-export function Tooltip({ content, children, className, forceVisible, variant = 'dark' }: TooltipProps) {
+export function Tooltip({ content, children, className, forceVisible, variant = 'dark', id }: TooltipProps) {
   const [hovered, setHovered] = useState(false)
+  // [自訂] 鍵盤走到觸發元素時也顯示；滑鼠點擊造成的焦點不算
+  const [focused, setFocused] = useState(false)
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
   const triggerRef = useRef<HTMLSpanElement>(null)
   const tooltipRef = useRef<HTMLDivElement>(null)
 
-  const show = hovered || forceVisible
+  const show = hovered || focused || forceVisible
 
   useLayoutEffect(() => {
     if (!show || !triggerRef.current || !tooltipRef.current) {
@@ -38,7 +42,9 @@ export function Tooltip({ content, children, className, forceVisible, variant = 
 
   const onEnter = useCallback(() => setHovered(true), [])
   const onLeave = useCallback(() => setHovered(false), [])
-  const onDown = useCallback(() => setHovered(false), [])
+  const onDown = useCallback(() => { setHovered(false); setFocused(false) }, [])
+  const onFocus = useCallback((event: FocusEvent<HTMLElement>) => setFocused(event.target.matches(':focus-visible')), [])
+  const onBlur = useCallback(() => setFocused(false), [])
 
   // 安全兜底：如果滑鼠已經離開但狀態沒更新，定時檢查
   useLayoutEffect(() => {
@@ -55,6 +61,8 @@ export function Tooltip({ content, children, className, forceVisible, variant = 
     ? createPortal(
         <div
           ref={tooltipRef}
+          id={id}
+          role="tooltip"
           className={
             variant === 'light'
               ? 'pointer-events-none fixed z-[9999] max-w-[600px] whitespace-pre-line rounded-lg border border-border bg-card px-3.5 py-2.5 text-left text-xs leading-relaxed text-muted-foreground shadow-lg'
@@ -78,6 +86,8 @@ export function Tooltip({ content, children, className, forceVisible, variant = 
         onMouseEnter={onEnter}
         onMouseLeave={onLeave}
         onPointerDown={onDown}
+        onFocus={onFocus}
+        onBlur={onBlur}
         className={`inline-flex ${className || ''}`}
       >
         {children}

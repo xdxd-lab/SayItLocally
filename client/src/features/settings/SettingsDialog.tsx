@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Settings, User, Stethoscope, Palette, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { settingsSectionFromState } from '@/lib/localGuidance'
 import { useBackdropDismiss } from '@/hooks/useBackdropDismiss'
+import { useDialogKeyboard } from '@/hooks/useDialogKeyboard'
+import { isCapturingShortcut } from './ShortcutInputs'
 import GeneralSettingsPage from './GeneralSettingsPage'
 import AppearancePage from './AppearancePage'
 import PersonalizationPage from './PersonalizationPage'
@@ -44,6 +46,8 @@ export default function SettingsDialog() {
 
   // 這個彈窗的誤關代價最大 —— 它不是"關掉草稿"，是直接 navigate('/') 跳回首頁。
   const backdropDismiss = useBackdropDismiss(handleClose)
+  const panelRef = useRef<HTMLDivElement>(null)
+  useDialogKeyboard(panelRef, handleClose, isCapturingShortcut)
 
   return (
     <div
@@ -51,7 +55,12 @@ export default function SettingsDialog() {
       {...backdropDismiss}
     >
       <div
-        className="relative flex h-[85vh] w-[90vw] max-w-6xl overflow-hidden rounded-xl bg-background shadow-2xl"
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('settings.title')}
+        tabIndex={-1}
+        className="relative flex h-[85vh] w-[90vw] max-w-6xl overflow-hidden rounded-xl bg-background shadow-2xl focus:outline-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 關閉按鈕 */}
