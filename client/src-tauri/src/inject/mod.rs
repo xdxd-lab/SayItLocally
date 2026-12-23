@@ -266,6 +266,10 @@ pub enum EditableGate {
     UiaRichEditor,
     /// UIA 說這個可編輯控制元件是唯讀的
     UiaReadOnly,
+    /// [自訂] L-80：macOS 的焦點明確是按鈕、選單、連結這類不能輸入文字的控制元件。
+    /// 排在程序名白名單之前：白名單只能說明「這個程式裡有輸入框」，壓不過「焦點就在按鈕上」。
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    UiaNonTextControl,
     /// Chromium 視窗且能獲得鍵盤焦點，樂觀放行
     ChromiumOptimistic,
     /// 前面幾層都沒訊號，靠程序名白名單放行
@@ -281,7 +285,7 @@ impl EditableGate {
     pub fn is_editable(self) -> bool {
         !matches!(
             self,
-            Self::ExplorerDesktopReject | Self::UiaReadOnly | Self::NoSignal
+            Self::ExplorerDesktopReject | Self::UiaReadOnly | Self::UiaNonTextControl | Self::NoSignal
         )
     }
 
@@ -294,6 +298,7 @@ impl EditableGate {
             Self::UiaEditableControl => "uia_editable_control",
             Self::UiaRichEditor => "uia_rich_editor",
             Self::UiaReadOnly => "uia_read_only",
+            Self::UiaNonTextControl => "uia_non_text_control",
             Self::ChromiumOptimistic => "chromium_optimistic",
             Self::ProcessAllowlist => "process_allowlist",
             Self::NoSignal => "no_signal",

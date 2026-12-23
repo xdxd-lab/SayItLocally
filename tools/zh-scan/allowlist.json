@@ -150,12 +150,6 @@
     "reason": "限定設定失敗的影響範圍。"
   },
   {
-    "path": "handoff/README.md",
-    "rule": "cp950",
-    "line_sha256": "92fd4d22e26fbb4cc2925e89181c6435bf5baf9e6f4455e5c22442d55f1743af",
-    "reason": "交接列出正體的中文數字零及可能誤報的合法用字。"
-  },
-  {
     "path": "security/scan-log.md",
     "rule": "s2twp",
     "line_sha256": "1e10b6296bba05bbfec7bd3eaf0e456bc0d40e9f21fbf4dc400cca6098b43248",

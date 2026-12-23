@@ -21,6 +21,13 @@ const MIN_SILENCE_MS: usize = 450;
 /// 起止各留約 450ms，避免切掉子音、輕聲開頭和句尾。
 const SPEECH_PAD_MS: usize = 450;
 
+/// 只用來收緊首尾靜音的停頓與留白（見 `tighten_silence`）。
+const TIGHT_MIN_SILENCE_MS: usize = 250;
+const TIGHT_SPEECH_PAD_MS: usize = 100;
+/// 首尾合計裁掉不到這麼多就當作沒有靜音可收。第一輪留白 450ms、收緊後留 100ms，
+/// 每側正常可裁約 350ms，與錄音長短無關，所以用絕對值而不用百分比。
+const TIGHT_MIN_TRIM_MS: usize = 200;
+
 /// 返回每一段人聲（已含首尾留白），按時間排序、互不重疊。
 ///
 /// 空列表明確表示沒有檢測到人聲，呼叫方應跳過 ASR；`Err` 表示無法可靠判斷是否
@@ -29,6 +36,47 @@ const SPEECH_PAD_MS: usize = 450;
 pub fn detect_speech_segments(
     samples: &[f32],
     sample_rate: usize,
+) -> Result<Vec<Range<usize>>, String> {
+    let ranges = run_vad(samples, sample_rate, MIN_SILENCE_MS, SPEECH_PAD_MS)?;
+
+    if let (Some(first), Some(last)) = (ranges.first(), ranges.last()) {
+        log::debug!(
+            "Silero VAD: {:.2}s -> {:.2}s, speech_segments={}",
+            samples.len() as f64 / sample_rate as f64,
+            (last.end - first.start) as f64 / sample_rate as f64,
+            ranges.len(),
+        );
+    }
+    Ok(ranges)
+}
+
+/// [自訂] 收緊首尾靜音後的範圍。幾乎沒有靜音可收時傳回 `None`，呼叫端不必重跑辨識。
+pub fn tighten_silence(samples: &[f32], sample_rate: usize) -> Option<Range<usize>> {
+    let range = tight_speech_range(samples, sample_rate);
+    let trimmed = samples.len() - range.len();
+    (trimmed >= sample_rate * TIGHT_MIN_TRIM_MS / 1000).then_some(range)
+}
+
+/// 人聲的範圍，首尾只留約 0.1 秒。VAD 失敗或沒找到人聲時傳回整段。
+/// 不用來判斷有沒有人聲，所以沒有上面「空列表 = 跳過 ASR」的含義。
+fn tight_speech_range(samples: &[f32], sample_rate: usize) -> Range<usize> {
+    match run_vad(samples, sample_rate, TIGHT_MIN_SILENCE_MS, TIGHT_SPEECH_PAD_MS) {
+        Ok(segments) => match (segments.first(), segments.last()) {
+            (Some(first), Some(last)) => first.start..last.end,
+            _ => 0..samples.len(),
+        },
+        Err(e) => {
+            log::warn!("Could not tighten the silence around speech: {e}");
+            0..samples.len()
+        }
+    }
+}
+
+fn run_vad(
+    samples: &[f32],
+    sample_rate: usize,
+    min_silence_ms: usize,
+    speech_pad_ms: usize,
 ) -> Result<Vec<Range<usize>>, String> {
     if samples.is_empty() {
         return Ok(Vec::new());
@@ -48,27 +96,17 @@ pub fn detect_speech_segments(
             sampling_rate: sample_rate,
             threshold: SPEECH_THRESHOLD,
             min_speech_duration_ms: MIN_SPEECH_MS,
-            min_silence_duration_ms: MIN_SILENCE_MS,
-            speech_pad_ms: SPEECH_PAD_MS,
+            min_silence_duration_ms: min_silence_ms,
+            speech_pad_ms,
             window_size_samples,
             ..Default::default()
         },
     );
 
-    let ranges = normalize_segments(
+    Ok(normalize_segments(
         segments.iter().map(|s| s.start..s.end),
         samples.len(),
-    );
-
-    if let (Some(first), Some(last)) = (ranges.first(), ranges.last()) {
-        log::debug!(
-            "Silero VAD: {:.2}s -> {:.2}s, speech_segments={}",
-            samples.len() as f64 / sample_rate as f64,
-            (last.end - first.start) as f64 / sample_rate as f64,
-            ranges.len(),
-        );
-    }
-    Ok(ranges)
+    ))
 }
 
 /// 截到音訊長度以內、丟掉空段、按起點排序，並把重疊或首尾相接的段合併。
@@ -210,6 +248,38 @@ mod tests {
             !detect_speech_segments(&speech, SR).unwrap().is_empty(),
             "真實中文語音不應被 VAD 拒絕",
         );
+    }
+
+    #[test]
+    fn tight_speech_range_drops_long_silence_but_keeps_speech() {
+        let speech = read_test_speech();
+        let own = tight_speech_range(&speech, SR);
+        // 前後各墊 1 秒靜音：墊的靜音不留下，人聲不被切掉
+        let mut padded = vec![0.0f32; SR];
+        padded.extend_from_slice(&speech);
+        padded.extend(std::iter::repeat(0.0).take(SR));
+        let range = tight_speech_range(&padded, SR);
+        assert!(range.start + SR / 5 >= SR + own.start, "開頭還留著長靜音: {range:?}");
+        assert!(range.start <= SR + own.start + SR / 10, "切進了人聲: {range:?}");
+        assert!(range.end + SR / 5 >= SR + own.end, "結尾切進了人聲: {range:?}");
+        assert!(range.end <= SR + speech.len() + SR / 5, "結尾還留著長靜音: {range:?}");
+        // 沒有人聲時傳回整段，不能變成空音訊
+        assert_eq!(tight_speech_range(&vec![0.0; SR], SR), 0..SR);
+        assert_eq!(tight_speech_range(&[], SR), 0..0);
+    }
+
+    #[test]
+    fn tighten_silence_skips_audio_without_silence_to_remove() {
+        let speech = read_test_speech();
+        let tight = speech[tight_speech_range(&speech, SR)].to_vec();
+        assert_eq!(tighten_silence(&tight, SR), None, "已經沒有靜音可收");
+        assert_eq!(tighten_silence(&vec![0.0; SR], SR), None, "沒有人聲");
+        assert_eq!(tighten_silence(&[], SR), None);
+        // 只有一側留著第一輪 VAD 的 450ms 留白，仍然值得重試
+        let mut padded = vec![0.0f32; SR * 450 / 1000];
+        padded.extend_from_slice(&tight);
+        let range = tighten_silence(&padded, SR).expect("開頭的靜音應收緊");
+        assert!(range.start > 0 && range.end <= padded.len());
     }
 
     #[test]

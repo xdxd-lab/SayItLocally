@@ -51,6 +51,14 @@ pub fn total_memory_mb() -> u64 {
     sysctl_u64("hw.memsize").map(|b| b / (1024 * 1024)).unwrap_or(0)
 }
 
+/// 性能核的實體核數（Apple Silicon 的 perflevel0）。Intel Mac 沒有 perflevel，退回實體核數。
+pub fn performance_core_count() -> Option<u32> {
+    sysctl_u64("hw.perflevel0.physicalcpu")
+        .or_else(|| sysctl_u64("hw.physicalcpu"))
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|n| *n > 0)
+}
+
 /// CPU 型號，例如 "Apple M3 Pro"。
 pub fn cpu_brand() -> String {
     sysctl_string("machdep.cpu.brand_string").unwrap_or_default()
