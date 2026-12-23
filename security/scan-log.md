@@ -653,3 +653,19 @@
 - 日誌仍只記字數、耗時與是否採用。沒有新增相依套件、連線或儲存。
 - 驗證：Rust 640 通過、0 失敗、9 忽略，另排除已知會停住的 1 項。本機沒有 Fun-ASR Nano 權重，標點補回的實際效果未實測。各應用程式實際回報的角色待實機驗證。
 - SC-82 補記（2026-12-24）：標點兩側的字在原文裡不相鄰時，該標點不放。重試在句中標點旁漏字時，標點原本會切在錯誤的位置，例如把「先不要寄」拆成「先不要，寄」。回歸測試同樣先重現失敗再修正，測試總數不變。
+
+### SC-83 React Router 再更新（L-103）
+
+- 2026-12-24 以 `06763c1` 為基準。SC-79 合併後，GitHub 對 `react-router` 7.18.3 新增 3 筆警示。`react-router` 與 `react-router-dom` 更新至 7.18.8，警示是否關閉以合併後 GitHub 重新掃描為準。
+
+| 警示 | 首個修正版 | 受影響模式 | 本專案 |
+|---|---|---|---|
+| #86（medium，GHSA-mjj8-rxh9-q8f5） | 7.18.4 | RSC Data、RSC Framework | 未使用 |
+| #87（high，GHSA-qhgm-jj2j-75wj） | 7.18.5 | Framework | 未使用 |
+| #88（high，GHSA-2rq8-3rm6-2w8f） | 7.18.5 | Framework 的伺服器端算繪、RSC | 未使用 |
+
+- 適用性：程式只從 `react-router-dom` 匯入 `HashRouter`、`Routes`、`Route`、`Navigate`、`NavLink`、`useNavigate` 與 `useLocation`，以 `createRoot` 在用戶端啟動。沒有 SSR、hydration、loader、action、RSC 或 `@react-router/*` 套件，路由與導覽目的地均為固定字串。依公告所列模式，三筆都不影響本專案，仍更新以解除警示。
+- 選擇 7.18.8：7.18.6 至 7.18.8 另有路徑與導覽目的地的驗證修正。查詢 GitHub 公告資料庫與上游專案的公告頁，7.18.8 沒有已知公告。
+- 鎖檔更新方式同 SC-79，未執行 `npm install` 或 `npm ci`。沒有新增套件。新版把 `@types/react` 列為選用的同儕依賴，因此 `@types/react`、`@types/prop-types` 與 `csstype` 的標記由 `dev` 改為 `devOptional`，版本不變。以 npm 內建的相依樹程式離線核對，標記一致且無缺漏或版本衝突。
+- 驗證：在儲存庫外依新鎖檔取出 267 個套件，SHA-512 全部相符。TypeScript 0 錯誤，嚴格 i18n 通過。Vitest 757 項中 740 通過，17 項失敗與既有清單同名。另以臨時測試核對 8 個頁面路由、目前頁標示與未知路徑，結果與先前相同。`npm run lint` 維持 37 筆。
+- 未驗證：雲端 `npm ci` 與前端打包、WebView 內的實際導覽。未建置或開啟 App。
