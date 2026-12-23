@@ -371,13 +371,15 @@ export default function AppPromptRulesSection({
                       )}
                     </div>
 
-                    <p className="text-sm font-medium">{appPromptRuleDisplayName(rule)}</p>
+                    {/* [自訂] 鍵盤操作入口。不另寫 onClick：點擊會冒泡到標題列 */}
+                    <button type="button" aria-expanded={isExpanded} className="rounded text-left text-sm font-medium">{appPromptRuleDisplayName(rule)}</button>
                     <span className="rounded border px-1.5 py-0.5 text-xs text-muted-foreground/50">{rule.builtin ? t('appPrompt.builtin') : t('appPrompt.custom')}</span>
                     <p className="ml-1 truncate text-xs text-muted-foreground/50">{formatMatcher(rule, t)}</p>
                   </div>
 
                   <div onClick={(e) => e.stopPropagation()}>
                     <Switch
+                      ariaLabel={appPromptRuleDisplayName(rule)}
                       checked={rule.enabled}
                       onChange={() => handleToggle(rule)}
                     />

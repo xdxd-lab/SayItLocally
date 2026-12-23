@@ -1,7 +1,9 @@
-import { forwardRef, useState, useRef, useEffect } from 'react'
+import { forwardRef, useState, useRef, useEffect, type KeyboardEvent } from 'react'
 import { ChevronDown, Check } from 'lucide-react'
 import { useT } from '@/i18n/useT'
 import { cn } from '@/lib/utils'
+import { isImeKey } from '@/lib/imeKey'
+import { nextOptionIndex } from './selectKeys'
 
 export interface SelectOption {
   value: string
@@ -76,15 +78,65 @@ const Select = forwardRef<HTMLDivElement, SelectProps>(
 
     const handleSelect = (optionValue: string) => {
       onChange(optionValue)
+      closeToTrigger()
+    }
+
+    // [自訂] 鍵盤操作：方向鍵、Home、End 移動，Esc 只關清單，不關外層彈窗
+    const triggerButton = () => containerRef.current?.querySelector<HTMLElement>('[aria-haspopup="listbox"]')
+    const optionButtons = () => Array.from(containerRef.current?.querySelectorAll<HTMLElement>('[role="option"]') ?? [])
+    const closeToTrigger = () => {
       setIsOpen(false)
+      triggerButton()?.focus()
+    }
+    const openedByArrow = useRef(false)
+    useEffect(() => {
+      if (!isOpen || !openedByArrow.current) return
+      openedByArrow.current = false
+      const items = optionButtons()
+      ;(items.find((item) => item.getAttribute('aria-selected') === 'true') ?? items[0])?.focus()
+    }, [isOpen])
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (disabled || isImeKey(event.nativeEvent)) return
+      if (!isOpen) {
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+        event.preventDefault()
+        openedByArrow.current = true
+        setIsOpen(true)
+        return
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        closeToTrigger()
+        return
+      }
+      if (event.key === 'Tab') {
+        // 不用 onBlur 收合：WebKit 點選項時焦點會跑到外層彈窗，清單會在點擊生效前就消失
+        closeToTrigger()
+        return
+      }
+      const items = optionButtons()
+      const next = nextOptionIndex(event.key, items.indexOf(document.activeElement as HTMLElement), items.length)
+      if (next === null) return
+      event.preventDefault()
+      items[next].focus()
     }
 
     return (
-      <div ref={containerRef} className={cn('relative', className)}>
+      <div
+        ref={containerRef}
+        className={cn('relative', className)}
+        data-select-open={isOpen || undefined}
+        onKeyDown={handleKeyDown}
+      >
         <button
           ref={ref as any}
           type="button"
-          onClick={() => !disabled && setIsOpen(!isOpen)}
+          onClick={(event) => {
+            if (disabled) return
+            event.currentTarget.focus() // WebKit 點按鈕不給焦點，之後的 Esc 與方向鍵會收不到
+            setIsOpen(!isOpen)
+          }}
           disabled={disabled}
           aria-labelledby={labelledBy}
           aria-haspopup="listbox"
@@ -120,11 +172,13 @@ const Select = forwardRef<HTMLDivElement, SelectProps>(
               menuAlign === 'end' ? 'right-0 w-max min-w-full max-w-xs' : 'w-full',
             )}
           >
-            <div className={cn('custom-scrollbar max-h-60 overflow-y-auto', sm ? 'p-1' : 'py-1')}>
+            <div role="listbox" aria-labelledby={labelledBy} className={cn('custom-scrollbar max-h-60 overflow-y-auto', sm ? 'p-1' : 'py-1')}>
               {parsedOptions.map((option) => (
                 <button
                   key={option.value}
                   type="button"
+                  role="option"
+                  aria-selected={option.value === value}
                   onClick={() => handleSelect(option.value)}
                   className={cn(
                     'flex w-full items-center justify-between text-left transition-colors',

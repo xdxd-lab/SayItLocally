@@ -3,10 +3,14 @@
 import * as bridge from '@/services/bridge'
 import { refreshPTTSetting } from '@/services/webviewKeyboardFallback'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { Info } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Modal } from '@/components/ui/modal'
+import { shortensRetention } from '@/lib/retention'
+import { createSaveGuard, type GuardedSave } from '@/lib/saveOrRevert'
 import { Tooltip } from '@/components/ui/tooltip'
 import type { MicEndpoint } from '@/services/audio'
 import { resolveMicPlan, type MicPlan } from '@/services/micRouting'
@@ -28,6 +32,7 @@ import { t, type LanguagePreference, type TranslationKey } from '@/i18n'
 import { useT } from '@/i18n/useT'
 import { getLanguagePreference, switchLanguage } from '@/stores/language'
 import { IS_MAC } from '@/lib/platform'
+import { HISTORY_SETTINGS_ID, settingsSectionFromState } from '@/lib/localGuidance'
 import { MacPermissionsPanel } from '@/components/MacPermissionsPanel'
 
 /** 語言名一律用該語言自己的寫法（English / 簡體中文），不做翻譯 —— 看不懂當前
@@ -44,6 +49,7 @@ function ShortcutLabel({ label, help }: { label: string; help: string }) {
       <span>{label}</span>
       <Tooltip variant="light" content={help}>
         <Info
+          role="img"
           aria-label={t('settings.helpAria', { label })}
           className="h-3.5 w-3.5 shrink-0 cursor-help text-muted-foreground/50 transition-colors hover:text-muted-foreground"
         />
@@ -51,6 +57,9 @@ function ShortcutLabel({ label, help }: { label: string; help: string }) {
     </span>
   )
 }
+
+/** 儲存失敗的訊息要顯示在哪張卡片。 */
+type SettingsGroup = 'shortcuts' | 'prefs' | 'app' | 'audio' | 'log'
 
 export default function GeneralSettingsPage() {
   const t = useT()
@@ -68,10 +77,11 @@ export default function GeneralSettingsPage() {
   const [protectClipboard, setProtectClipboard] = useState(true)
   // 兜底值統一從 defaults 取，不在這裡寫第二份字面量
   const [pttKey, setPttKey] = useState(() => getDefault<string>('shortcutPTT', ''))
-  const [handsFreeKey, setHandsFreeKey] = useState('AltRight')
+  const [handsFreeKey, setHandsFreeKey] = useState(() => getDefault<string>('shortcutHandsFree', ''))
   const [aiToggleKey, setAiToggleKey] = useState('')
   const [historyEnabled, setHistoryEnabled] = useState(true)
   const [historyBusy, setHistoryBusy] = useState(false)
+  const [saveErrorIn, setSaveErrorIn] = useState<SettingsGroup | null>(null)
   const [historyError, setHistoryError] = useState<TranslationKey | null>(null)
   const [retainedHistory, setRetainedHistory] = useState<[number, number] | null>(null)
   const [historyClearReadyAt, setHistoryClearReadyAt] = useState<number | null>(null)
@@ -89,6 +99,7 @@ export default function GeneralSettingsPage() {
   }, [historyClearReadyAt])
   const [audioRetentionEnabled, setAudioRetentionEnabled] = useState(true)
   const [audioRetentionDays, setAudioRetentionDays] = useState(30)
+  const [pendingRetentionDays, setPendingRetentionDays] = useState<number | null>(null)
   const [logRetentionDays, setLogRetentionDays] = useState(30)
   const [readySoundEnabled, setReadySoundEnabled] = useState(true)
   // 讀到已儲存值之前，開關先隱藏、不放動畫：避免「預設值 → 已儲存值」閃一下
@@ -98,6 +109,12 @@ export default function GeneralSettingsPage() {
   // 「有過渡且值變了」，於是把「預設值→已儲存值」真的動畫一遍（看起來就是閃一下）。
   // 所以揭開那一幀仍不帶過渡，隔兩幀待值穩定後才開過渡。
   const [animate, setAnimate] = useState(false)
+
+  // [自訂] 從首頁、歷史頁或統計頁的「前往設定」進來時，直接捲到歷史記錄那張卡
+  const targetSection = settingsSectionFromState(useLocation().state)
+  useEffect(() => {
+    if (ready && targetSection) document.getElementById(targetSection)?.scrollIntoView({ block: 'center' })
+  }, [ready, targetSection])
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const microphone = useRef<SettingsMicrophone | null>(null)
@@ -146,7 +163,7 @@ export default function GeneralSettingsPage() {
     })()
     getLanguagePreference().then(setLanguagePreference).catch(() => { })
     getSetting<string>('shortcutPTT').then((value) => setPttKey(value))
-    getSetting('shortcutHandsFree', 'AltRight').then((value) => setHandsFreeKey(value as string))
+    getSetting<string>('shortcutHandsFree').then((value) => setHandsFreeKey(value))
     getSetting('shortcutToggleAi', '').then((value) => setAiToggleKey(value as string))
     return () => { cancelled = true }
   }, [])
@@ -175,14 +192,45 @@ export default function GeneralSettingsPage() {
     // 系統匣選單（以及 mac 的頂部應用選單）是原生的，不會跟著網頁換語言，要讓 Rust 改文字
     void bridge.refreshNativeMenus().catch(() => { })
   }
-  const toggleAutoLaunch = async () => { const next = !autoLaunch; setAutoLaunch(next); await bridge.setAutoLaunch(next) }
+  // [自訂] 寫入失敗就還原，並在那張卡片裡說明；沒存進去的值不能留在畫面上
+  const saveGuard = useRef(createSaveGuard()).current
+  const saveIn = async (group: SettingsGroup, key: string, change: GuardedSave) => {
+    const result = await saveGuard(key, change)
+    if (result === 'failed') setSaveErrorIn(group)
+    else if (result === 'saved') setSaveErrorIn((current) => (current === group ? null : current))
+    return result === 'saved'
+  }
+  const saveError = (group: SettingsGroup) => saveErrorIn === group
+    && <p role="alert" className="mt-3 text-sm text-destructive">{t('settings.saveFailed')}</p>
+  const toggleAutoLaunch = async () => {
+    const next = !autoLaunch
+    await saveIn('app', 'autoLaunch', {
+      apply: () => setAutoLaunch(next),
+      save: () => bridge.setAutoLaunch(next),
+      revert: () => setAutoLaunch(!next),
+    })
+  }
   const handleMicChange = async (deviceId: string) => {
     if (!microphone.current) return
     await microphone.current.select(deviceId)
     await refreshRecorderSettings()
   }
-  const toggleMuteSystemAudio = async () => { const next = !muteSystemAudio; setMuteSystemAudio(next); await setSetting('muteSystemAudioWhileRecording', next); await refreshRecorderSettings() }
-  const toggleProtectClipboard = async () => { const next = !protectClipboard; setProtectClipboard(next); await setSetting('protectClipboard', next); await refreshRecorderSettings() }
+  const toggleMuteSystemAudio = async () => {
+    const next = !muteSystemAudio
+    if (await saveIn('prefs', 'muteSystemAudioWhileRecording', {
+      apply: () => setMuteSystemAudio(next),
+      save: () => setSetting('muteSystemAudioWhileRecording', next),
+      revert: () => setMuteSystemAudio(!next),
+    })) await refreshRecorderSettings()
+  }
+  const toggleProtectClipboard = async () => {
+    const next = !protectClipboard
+    if (await saveIn('prefs', 'protectClipboard', {
+      apply: () => setProtectClipboard(next),
+      save: () => setSetting('protectClipboard', next),
+      revert: () => setProtectClipboard(!next),
+    })) await refreshRecorderSettings()
+  }
   // [自訂] S61：關閉後預設保留舊資料。清除必須再確認一次。
   const toggleHistoryEnabled = async () => {
     const next = !historyEnabled
@@ -226,12 +274,63 @@ export default function GeneralSettingsPage() {
       setHistoryBusy(false)
     }
   }
-  const toggleAudioRetention = async () => { const next = !audioRetentionEnabled; setAudioRetentionEnabled(next); await setSetting('audioRetentionEnabled', next) }
-  const toggleReadySound = async () => { const next = !readySoundEnabled; setReadySoundEnabled(next); await setSetting('readySoundEnabled', next); await refreshRecorderSettings() }
-  const handleAudioRetentionDaysChange = async (value: number) => { setAudioRetentionDays(value); await setSetting('audioRetentionDays', value) }
-  const handleLogRetentionDaysChange = async (value: number) => { setLogRetentionDays(value); await setSetting('logRetentionDays', value) }
-  const handlePTTChange = async (value: string) => { setPttKey(value); await setSetting('shortcutPTT', value); bridge.notifyShortcutsChanged(); refreshPTTSetting() }
-  const handleHandsFreeChange = async (value: string) => { setHandsFreeKey(value); await setSetting('shortcutHandsFree', value); bridge.notifyShortcutsChanged(); refreshPTTSetting() }
+  const toggleAudioRetention = async () => {
+    const next = !audioRetentionEnabled
+    await saveIn('audio', 'audioRetentionEnabled', {
+      apply: () => setAudioRetentionEnabled(next),
+      save: () => setSetting('audioRetentionEnabled', next),
+      revert: () => setAudioRetentionEnabled(!next),
+    })
+  }
+  const toggleReadySound = async () => {
+    const next = !readySoundEnabled
+    if (await saveIn('prefs', 'readySoundEnabled', {
+      apply: () => setReadySoundEnabled(next),
+      save: () => setSetting('readySoundEnabled', next),
+      revert: () => setReadySoundEnabled(!next),
+    })) await refreshRecorderSettings()
+  }
+  const handleAudioRetentionDaysChange = async (value: number) => {
+    const previous = audioRetentionDays
+    await saveIn('audio', 'audioRetentionDays', {
+      apply: () => setAudioRetentionDays(value),
+      save: () => setSetting('audioRetentionDays', value),
+      revert: () => setAudioRetentionDays(previous),
+    })
+  }
+  // [自訂] 縮短保留時長後，背景清理最慢 15 分鐘就會永久刪除過期的錄音，所以先確認
+  const requestAudioRetentionDays = (value: number) => {
+    if (shortensRetention(audioRetentionDays, value)) setPendingRetentionDays(value)
+    else void handleAudioRetentionDaysChange(value)
+  }
+  const handleLogRetentionDaysChange = async (value: number) => {
+    const previous = logRetentionDays
+    await saveIn('log', 'logRetentionDays', {
+      apply: () => setLogRetentionDays(value),
+      save: () => setSetting('logRetentionDays', value),
+      revert: () => setLogRetentionDays(previous),
+    })
+  }
+  const handlePTTChange = async (value: string) => {
+    const previous = pttKey
+    if (!await saveIn('shortcuts', 'shortcutPTT', {
+      apply: () => setPttKey(value),
+      save: () => setSetting('shortcutPTT', value),
+      revert: () => setPttKey(previous),
+    })) return
+    bridge.notifyShortcutsChanged()
+    refreshPTTSetting()
+  }
+  const handleHandsFreeChange = async (value: string) => {
+    const previous = handsFreeKey
+    if (!await saveIn('shortcuts', 'shortcutHandsFree', {
+      apply: () => setHandsFreeKey(value),
+      save: () => setSetting('shortcutHandsFree', value),
+      revert: () => setHandsFreeKey(previous),
+    })) return
+    bridge.notifyShortcutsChanged()
+    refreshPTTSetting()
+  }
 
   // 應用內部快捷鍵互斥：免持和按住說話綁同一個鍵，兩個功能會同時被觸發；
   // 預設切換的組合鍵同理。提交前攔下來，而不是等使用者按了才發現行為詭異。
@@ -330,6 +429,7 @@ export default function GeneralSettingsPage() {
                 description={t('settings.shortcuts.pttDesc')}
               />
             </div>
+            {saveError('shortcuts')}
           </CardContent>
         </Card>
 
@@ -349,38 +449,42 @@ export default function GeneralSettingsPage() {
             <h2 className="text-lg font-semibold">{t('settings.prefs.title')}</h2>
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium">{t('settings.prefs.readySound')}</p>
+                <p id="settings-ready-sound" className="text-sm font-medium">{t('settings.prefs.readySound')}</p>
                 <p className="text-xs text-muted-foreground">{t('settings.prefs.readySoundDesc')}</p>
               </div>
-              <Switch checked={readySoundEnabled} onChange={() => void toggleReadySound()} noAnimation={!animate} hidden={!ready} />
+              <Switch labelledBy="settings-ready-sound" checked={readySoundEnabled} onChange={() => void toggleReadySound()} noAnimation={!animate} hidden={!ready} />
             </div>
             <div className="flex items-center justify-between border-t border-border pt-4">
               <div>
-                <p className="text-sm font-medium">{t('settings.prefs.muteSystemAudio')}</p>
+                <p id="settings-mute-audio" className="text-sm font-medium">{t('settings.prefs.muteSystemAudio')}</p>
                 <p className="text-xs text-muted-foreground">{t('settings.prefs.muteSystemAudioDesc')}</p>
               </div>
-              <Switch checked={muteSystemAudio} onChange={() => void toggleMuteSystemAudio()} noAnimation={!animate} hidden={!ready} />
+              <Switch labelledBy="settings-mute-audio" checked={muteSystemAudio} onChange={() => void toggleMuteSystemAudio()} noAnimation={!animate} hidden={!ready} />
             </div>
             <div className="flex items-center justify-between border-t border-border pt-4">
               <div>
-                <p className="text-sm font-medium">{t('settings.prefs.protectClipboard')}</p>
+                <p id="settings-protect-clipboard" className="text-sm font-medium">{t('settings.prefs.protectClipboard')}</p>
                 <p className="text-xs text-muted-foreground">{t('settings.prefs.protectClipboardDesc')}</p>
               </div>
-              <Switch checked={protectClipboard} onChange={() => void toggleProtectClipboard()} noAnimation={!animate} hidden={!ready} />
+              <Switch labelledBy="settings-protect-clipboard" checked={protectClipboard} onChange={() => void toggleProtectClipboard()} noAnimation={!animate} hidden={!ready} />
             </div>
+            {saveError('prefs')}
           </CardContent>
         </Card>
 
-        <AppSection autoLaunch={autoLaunch} onToggleAutoLaunch={toggleAutoLaunch} ready={ready} animate={animate} />
+        <div>
+          <AppSection autoLaunch={autoLaunch} onToggleAutoLaunch={toggleAutoLaunch} ready={ready} animate={animate} />
+          {saveError('app')}
+        </div>
 
-        <Card>
+        <Card id={HISTORY_SETTINGS_ID}>
           <CardContent className="p-6">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h2 className="text-lg font-semibold">{t('settings.history.title')}</h2>
+                <h2 id="settings-history-heading" className="text-lg font-semibold">{t('settings.history.title')}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">{t('settings.history.desc')}</p>
               </div>
-              <Switch checked={historyEnabled} onChange={() => void toggleHistoryEnabled()} disabled={historyBusy || retainedHistory !== null} noAnimation={!animate} hidden={!ready} />
+              <Switch labelledBy="settings-history-heading" checked={historyEnabled} onChange={() => void toggleHistoryEnabled()} disabled={historyBusy || retainedHistory !== null} noAnimation={!animate} hidden={!ready} />
             </div>
             {historyError && <p role="alert" className="mt-3 text-sm text-destructive">{t(historyError)}</p>}
             {retainedHistory && (
@@ -424,10 +528,14 @@ export default function GeneralSettingsPage() {
           <CardContent className="p-6">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h2 className="text-lg font-semibold">{t('settings.audio.title')}</h2>
+                <h2 id="settings-audio-heading" className="text-lg font-semibold">{t('settings.audio.title')}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">{t('settings.audio.desc')}</p>
+                {/* [自訂] 錄音跟著歷史記錄保存，只開這一項不會留下任何檔案 */}
+                {ready && audioRetentionEnabled && !historyEnabled && (
+                  <p className="mt-1 text-sm text-warning-strong">{t('settings.audio.needsHistory')}</p>
+                )}
               </div>
-              <Switch checked={audioRetentionEnabled} onChange={() => void toggleAudioRetention()} noAnimation={!animate} hidden={!ready} />
+              <Switch labelledBy="settings-audio-heading" checked={audioRetentionEnabled} onChange={() => void toggleAudioRetention()} noAnimation={!animate} hidden={!ready} />
             </div>
             {audioRetentionEnabled && (
               <div className="mt-4 flex flex-col gap-2 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
@@ -437,12 +545,22 @@ export default function GeneralSettingsPage() {
                     label={t('settings.audio.retentionLabel')}
                     value={audioRetentionDays}
                     options={([{ value: 7, labelKey: 'settings.retention.7d' }, { value: 30, labelKey: 'settings.retention.1m' }, { value: 90, labelKey: 'settings.retention.3m' }, { value: -1, labelKey: 'settings.retention.forever' }] as const satisfies readonly { value: number; labelKey: TranslationKey }[]).map((opt) => ({ value: opt.value, label: t(opt.labelKey) }))}
-                    onChange={(value) => void handleAudioRetentionDaysChange(value)}
+                    onChange={requestAudioRetentionDays}
                     animated={animate}
                     className="justify-end"
                   />
                 </div>
               </div>
+            )}
+            {saveError('audio')}
+            {pendingRetentionDays !== null && (
+              <ConfirmDialog
+                title={t('settings.audio.shortenTitle')}
+                body={t('settings.audio.shortenBody', { days: pendingRetentionDays })}
+                confirmLabel={t('settings.audio.shortenConfirm')}
+                onConfirm={() => void handleAudioRetentionDaysChange(pendingRetentionDays)}
+                onClose={() => setPendingRetentionDays(null)}
+              />
             )}
           </CardContent>
         </Card>
@@ -465,6 +583,7 @@ export default function GeneralSettingsPage() {
                 />
               </div>
             </div>
+            {saveError('log')}
           </CardContent>
         </Card>
 

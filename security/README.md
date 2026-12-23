@@ -11,7 +11,7 @@
 
 - 基準版本：上游 [crosswk/SayIt](https://github.com/crosswk/SayIt) commit `4fdeae9`（2026-11-09），client `0.2.5`
 - 強化 commit：`ea20f44`（2026-11-19 05:44）；第十次修正（第一次開啟前）：分支 `security/first-launch-hardening`，基準 `3428af4`，2026-11-20 00:12 建置驗證完成（PR #2，merge `99f57e9`）；外部稽核比對：SC-15（2026-11-20 01:33）
-- 文件中的時間皆為 UTC+08:00；最後更新：2026-11-25 08:33
+- 文件中的時間皆為 UTC+08:00；最後更新：2026-12-24
 - 專案名稱：2026-11-19 10:50 由 SayIt 更名為 **SayItLocally**（App：`SayItLocally.app`，bundle ID：`com.sayitlocally.desktop`）；上游名稱與來源資訊保留
 
 ## 原則
@@ -141,3 +141,5 @@ SC-44 記錄的平行下載卡在不可讀組裝檔的情況已修正（SC-49）
 L-103 合併後補記（2026-12-08）：PR #42 合併後重新查詢，現有 11 筆開啟的 Dependabot 警示（critical 1、high 3、medium 7）。比先前 7 筆新增 #82～#85，均在 ESLint 開發依賴鏈；鎖檔未因 PR #42 改變。前表的 7 筆為當時快照，最新逐筆狀態見 [登錄表補記](leak-register.md)。尚未更新套件或發佈 App。
 
 L-103 更新補記（2026-12-24）：可更新的套件已分批更新，見 SC-79、SC-83 與 SC-84。#86～#89 的更新待合併後由 GitHub 重新掃描。#45（`glib`）受上游約束維持原版，僅影響 Linux。最新逐筆狀態見 [登錄表補記](leak-register.md)。
+
+L-111 更新補記（2026-12-24）：README 已改寫，不再引用上表所述的四張上游舊截圖，圖檔保留。見 SC-85。

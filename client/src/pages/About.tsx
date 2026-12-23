@@ -13,8 +13,9 @@ import BrandBanner from '@/components/BrandBanner'
 
 const currentVersion = __APP_VERSION__
 
-const REPO_URL = 'https://github.com/crosswk/SayIt'
-const RELEASES_URL = `${REPO_URL}/releases`
+// [自訂] 上游的 releases 是上游的安裝檔，與本 fork 無關；這裡只連到兩邊的原始碼
+const REPO_URL = 'https://github.com/xdxd-lab/SayItLocally'
+const UPSTREAM_REPO_URL = 'https://github.com/crosswk/SayIt'
 
 function formatTimestamp(value: number | null | undefined) {
   if (!value) return t('about.neverChecked')
@@ -74,23 +75,15 @@ export default function About() {
               <p className="text-sm text-muted-foreground">{t('about.tagline')}</p>
               <p className="mt-0.5 text-xs text-muted-foreground/60">by Liu Qianglong & Claude</p>
               <div className="mt-1.5 flex items-center gap-2">
-                {/* 版本號做成和右邊 GitHub 圖示同一種藥丸按鈕：點開 releases 頁，
-                    想看歷史版本或某一版改了什麼的人第一反應就是點這裡的版本號。 */}
-                <button
-                  type="button"
-                  onClick={() => void shellOpen(RELEASES_URL)}
-                  className="flex h-6 items-center rounded-full bg-muted/50 px-2.5 text-xs text-muted-foreground transition-colors hover:bg-foreground/15 hover:text-foreground"
-                  title={t('about.viewReleases')}
-                  aria-label={t('about.viewReleases')}
-                >
+                <span className="flex h-6 items-center rounded-full bg-muted/50 px-2.5 text-xs text-muted-foreground">
                   v{currentVersion}
-                </button>
+                </span>
                 <button
                   type="button"
                   onClick={() => void shellOpen(REPO_URL)}
                   className="flex h-6 w-6 items-center justify-center rounded-full bg-muted/50 text-muted-foreground transition-colors hover:bg-foreground/15 hover:text-foreground"
-                  title="GitHub"
-                  aria-label="GitHub"
+                  title={t('about.forkRepo')}
+                  aria-label={t('about.forkRepo')}
                 >
                   <Github className="h-3.5 w-3.5" aria-hidden />
                 </button>
@@ -101,6 +94,13 @@ export default function About() {
           <div className="mt-6 space-y-2 border-t border-border pt-5">
             <p className="text-sm font-medium">{t('brand.appealFull')}</p>
             <p className="text-xs text-muted-foreground">{t('brand.forkNote')}</p>
+            <button
+              type="button"
+              onClick={() => void shellOpen(UPSTREAM_REPO_URL)}
+              className="text-xs text-muted-foreground underline underline-offset-2 transition-colors hover:text-foreground"
+            >
+              {t('about.upstreamRepo')}
+            </button>
           </div>
 
           {/* [自訂] 更新區塊已註解停用，原始 JSX 保留在本檔末尾 */}

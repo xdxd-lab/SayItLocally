@@ -46,6 +46,7 @@ import { AudioArchiveService } from './AudioArchiveService'
 import { MicLevelMonitor } from './MicLevelMonitor'
 import { HistoryWriter, type HistoryMetadata } from './HistoryWriter'
 import { RunState } from './RunState'
+import { aiNoticeKey } from './aiNotice'
 import { InsertionController } from './InsertionController'
 import { defaultRecordingSettings, type RecordingSettings } from './RecordingSettings'
 import { createDefaultUserStats } from '../personalization/defaults'
@@ -64,7 +65,7 @@ import {
   isModifierPTTSetting as _isModifierPTTSetting,
   computeProcessingTimeoutMs as _computeProcessingTimeoutMs,
 } from './helpers'
-import { t } from '@/i18n'
+import { t, type TranslationKey } from '@/i18n'
 import { describeProviderError } from '@/lib/errorMessages'
 import { cleanActiveMicLabel, describeMicSource, micSourceChanged } from './micSourceReminder'
 import {
@@ -1315,7 +1316,7 @@ export class RecorderOrchestrator {
 
   private async handleTextInsertion(
     text: string,
-    options: { allowWhenIdle?: boolean; runId: number; probeResult?: ProbeResult | null },
+    options: { allowWhenIdle?: boolean; runId: number; probeResult?: ProbeResult | null; aiNotice?: TranslationKey | null },
   ) {
     const { runId } = options
     const allowWhenIdle = options.allowWhenIdle === true
@@ -1369,13 +1370,16 @@ export class RecorderOrchestrator {
         return
       case 'inserted':
         this.finishRun(runId)
+        // [自訂] AI 未完成的提示直接接手懸浮窗。先收起再顯示是兩個不保證順序的非同步指令，
+        // 提示可能一出現就被收掉，所以這裡不送收起。
         if (this.state === 'processing') {
-          this.resetToIdle()
-        } else {
+          this.resetToIdle({ keepOverlay: Boolean(options.aiNotice) })
+        } else if (!options.aiNotice) {
           // 遲到結果那條路進來時狀態已經是 idle，resetToIdle 不會執行 —— 而"仍在等結果"
           // 那條提示還掛在螢幕上。文字都插進去了，提示必須跟著收起來。
           this.overlayService.hide()
         }
+        if (options.aiNotice) this.overlayService.showAiNotice(t(options.aiNotice))
         return
     }
   }
@@ -1503,7 +1507,7 @@ export class RecorderOrchestrator {
     const targetCapture = captureActiveInsertionTarget(undefined, {
       preserveExistingOnFailure: true,
     })
-    let activeAppContext: ActiveAppContext | null = null
+    let activeAppContext: ActiveAppContext | null
     let recordingContextFailed = false
     try {
       // AI is the only consumer of editor text. If cleanup is off, do not read the text even when
@@ -2329,7 +2333,6 @@ export class RecorderOrchestrator {
     const wallSec = context.wallTimeSec > 0 ? context.wallTimeSec : audioDur
     const promptResolution = context.promptResolution
     const appContext = context.appContext
-    let historyArtifact: { runId: number; recordId: string; audioFilePath?: string } | null = null
 
     addRuntimeEvent('info', 'recorder', 'Final result received', {
       runId,
@@ -2357,7 +2360,7 @@ export class RecorderOrchestrator {
       metadata: () => this.buildHistoryMetadata(promptResolution, appContext),
     })
     if (written.aborted) return
-    historyArtifact = written.artifact
+    const historyArtifact = written.artifact
 
     // 歷史已經落定；下面是 UI 與文本插入，那些必須歸當前代所有。
     if (!this.isRunCurrent(runId)) {
@@ -2423,6 +2426,7 @@ export class RecorderOrchestrator {
         allowWhenIdle: options.allowInsertionWhenIdle,
         runId,
         probeResult: context.probeResult,
+        aiNotice: aiNoticeKey(result.aiStatus, !selectedEditWasApplied),
       })
     } catch (error) {
       if (!this.isRunCurrent(runId)) return

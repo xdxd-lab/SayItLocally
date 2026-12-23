@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { useSortable, DragHandle } from '@/components/ui/sortable'
 import { Card, CardContent } from '@/components/ui/card'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Select } from '@/components/ui/select'
 import { Segmented } from '@/components/ui/segmented'
 import {
@@ -76,6 +77,7 @@ export default function PromptPresetSection({
   const presetSortable = useSortable({ onMove: onMovePreset })
   const nameInputRef = useRef<HTMLInputElement>(null)
   const [templateId, setTemplateId] = useState('')
+  const [pendingDelete, setPendingDelete] = useState<PromptPreset | null>(null)
   const editingPresetName = editingPreset ? promptPresetDisplayName(editingPreset) : ''
 
   // 是否在"新建"（草稿的 id 還不在已有列表裡）
@@ -275,16 +277,18 @@ export default function PromptPresetSection({
                     {!canMove && sortEnabled && (
                       <div aria-hidden className="-ml-1 box-content h-3.5 w-3.5 shrink-0 p-1" />
                     )}
-                    <div
+                    <span
+                      aria-hidden
                       className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${activePresetId === preset.id ? 'border-primary' : 'border-muted-foreground/40'
                         }`}
                     >
-                      {activePresetId === preset.id && <div className="h-2 w-2 rounded-full bg-primary" />}
-                    </div>
+                      {activePresetId === preset.id && <span className="h-2 w-2 rounded-full bg-primary" />}
+                    </span>
 
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <p className="text-sm font-medium">{presetName}</p>
+                        {/* [自訂] 原本只有外層 div 能點，鍵盤選不到。這裡不另寫 onClick：點擊會冒泡到外層那一個 */}
+                        <button type="button" aria-pressed={activePresetId === preset.id} className="rounded text-left text-sm font-medium">{presetName}</button>
                         {preset.builtin && (
                           <span className="rounded border px-1 text-xs text-muted-foreground">{t('promptPreset.builtin')}</span>
                         )}
@@ -325,7 +329,8 @@ export default function PromptPresetSection({
                       <button
                         onClick={(event) => {
                           event.stopPropagation()
-                          onDeletePreset(preset.id)
+                          event.currentTarget.focus()
+                          setPendingDelete(preset)
                         }}
                         className="rounded p-1.5 hover:bg-accent"
                         aria-label={t('promptPreset.delete')}
@@ -340,6 +345,16 @@ export default function PromptPresetSection({
           })}
         </div>
       </CardContent>
+
+      {pendingDelete && (
+        <ConfirmDialog
+          title={t('promptPreset.deleteTitle')}
+          body={t('promptPreset.deleteBody', { name: promptPresetDisplayName(pendingDelete) })}
+          confirmLabel={t('common.delete')}
+          onConfirm={() => onDeletePreset(pendingDelete.id)}
+          onClose={() => setPendingDelete(null)}
+        />
+      )}
     </Card>
   )
 }

@@ -15,7 +15,7 @@ import { Modal } from '@/components/ui/modal'
 import { getSetting, setSetting } from '@/services/store'
 import { refreshModeStatus } from '@/stores/modeStatus'
 import { reconnectProvider } from '@/services/recorder'
-import { describeDownloadError, describeModelsDirError } from '@/lib/errorMessages'
+import { describeDownloadError, describeModelsDirError, errorDetailText } from '@/lib/errorMessages'
 import { getLocale, t } from '@/i18n'
 import { IS_MAC } from '@/lib/platform'
 import { useT } from '@/i18n/useT'
@@ -504,23 +504,35 @@ export default function LocalModeSection() {
     }
   }
 
+  /** [自訂] catalog 的 name 只有中文，介面一律用翻譯過的名稱。 */
+  const modelNameById = (id: string) => {
+    const model = availableModels.find((m) => m.id === id)
+    return model ? localModelDisplayName(model) : id
+  }
+
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+  const [deleteError, setDeleteError] = useState('')
 
   async function handleDelete(modelId: string) {
     setConfirmDeleteId(null)
+    setDeleteError('')
     try {
       await invoke('delete_model', { modelId })
-      await refreshDownloaded()
-      setDownloading((prev) => {
-        const next = { ...prev }
-        delete next[modelId]
-        return next
-      })
-      // 刪掉的可能正是當前選中的模型 → 就緒狀態變了，通知徽標與側欄指示
-      void refreshModeStatus()
-      // 同時讓 provider 重新判定：否則它仍快取著"已就緒"，模型都刪了還能照常開錄
-      reconnectProvider()
-    } catch { /* ignore */ }
+    } catch (error) {
+      setDeleteError(errorDetailText(error))
+      void refreshDownloaded() // 可能已刪掉一部分
+      return
+    }
+    await refreshDownloaded()
+    setDownloading((prev) => {
+      const next = { ...prev }
+      delete next[modelId]
+      return next
+    })
+    // 刪掉的可能正是當前選中的模型 → 就緒狀態變了，通知徽標與側欄指示
+    void refreshModeStatus()
+    // 同時讓 provider 重新判定：否則它仍快取著"已就緒"，模型都刪了還能照常開錄
+    reconnectProvider()
   }
 
   /** 切到另一個下載源並立刻重試。下載失敗時最常見的下一步就是這個。 */
@@ -597,7 +609,7 @@ export default function LocalModeSection() {
 
           {selectedModelId && downloadedIds.has(selectedModelId) && (
             <p className="mb-2 text-sm text-muted-foreground">
-              {t('local.currentModel', { name: availableModels.find((m) => m.id === selectedModelId)?.name || selectedModelId })}
+              {t('local.currentModel', { name: modelNameById(selectedModelId) })}
             </p>
           )}
           {selectedModelId && !downloadedIds.has(selectedModelId) && listState === 'ready' && (
@@ -647,6 +659,8 @@ export default function LocalModeSection() {
               message={t('local.catalogEmpty')}
             />
           )}
+
+          {deleteError && <Feedback className="mb-3" tone="error" message={t('local.deleteFailed')} detail={deleteError} />}
 
           <div className="space-y-2">
             {visibleModels.map((model) => {
@@ -798,7 +812,7 @@ export default function LocalModeSection() {
               <p className="text-sm leading-relaxed text-foreground">
                 {/* 顯式 {' '}：兩個表示式之間的換行會被 JSX 整個吃掉，
                     英文下就會粘成 "…Loading" 這種沒有空格的樣子 */}
-                {t('local.preloading', { name: availableModels.find((m) => m.id === preloadingModelId)?.name || preloadingModelId })}
+                {t('local.preloading', { name: modelNameById(preloadingModelId) })}
                 {' '}
                 {t('local.preloadingNote')}
               </p>
@@ -839,7 +853,7 @@ export default function LocalModeSection() {
         <Modal title={t('local.deleteModelTitle')} onClose={() => setConfirmDeleteId(null)} panelClassName="w-80">
           <>
             <p className="mt-2 text-sm text-muted-foreground">
-              {t('local.deleteModelBody', { name: availableModels.find((m) => m.id === confirmDeleteId)?.name || confirmDeleteId })}
+              {t('local.deleteModelBody', { name: modelNameById(confirmDeleteId) })}
             </p>
             <div className="mt-5 flex justify-end gap-2">
               <Button size="sm" variant="outline" onClick={() => setConfirmDeleteId(null)}>{t('common.cancel')}</Button>

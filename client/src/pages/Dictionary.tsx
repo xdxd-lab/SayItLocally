@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { Plus, X, Search, RotateCcw, ChevronDown, ChevronUp, FolderPlus, Trash2, Download, Info } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Modal } from '@/components/ui/modal'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip } from '@/components/ui/tooltip'
@@ -24,6 +25,7 @@ import { cn } from '@/lib/utils'
 import * as bridge from '@/services/bridge'
 import { describeExportError, exportHotwords } from '@/services/exports'
 import { getSetting } from '@/services/store'
+import { getWorkMode } from '@/services/transcription'
 import { BUILTIN_SETS, MAX_HOTWORDS } from '@/services/hotwords/model'
 import { builtinInputKey, useHotwordsManager } from '@/services/hotwords/useHotwordsManager'
 import TextReplacementSection from '@/components/TextReplacementSection'
@@ -121,6 +123,9 @@ function deliveryMessageKey(
  * 判據全部來自執行時：工作模式 + 當前 provider + 即時字幕開關，雲端那檔直接問 Rust
  * （providers/capabilities.rs 是唯一宣告處）。前端不再自己存一份清單。
  */
+/** [自訂] 改回 true 即恢復上游的雲端熱詞對照表入口。 */
+const SHOW_CLOUD_HOTWORD_TABLE = false
+
 function HotwordDeliveryNotice({ hotwordCount }: { hotwordCount: number }) {
   const [tableOpen, setTableOpen] = useState(false)
   const [state, setState] = useState<{
@@ -139,7 +144,8 @@ function HotwordDeliveryNotice({ hotwordCount }: { hotwordCount: number }) {
     let disposed = false
 
     const load = async () => {
-      const mode = await getSetting('workMode', 'server') as string
+      // [自訂] 讀執行中的模式，不讀設定值：匯入的設定可能還寫著 server
+      const mode = getWorkMode()
 
       // 本地引擎：一條都不傳。models/ 下沒有任何熱詞通道 —— local_transcribe 的引數
       // 裡沒有熱詞那一項（只有音訊、模型、語種和計算裝置那幾個），GGML 遷移時按
@@ -248,6 +254,8 @@ function HotwordDeliveryNotice({ hotwordCount }: { hotwordCount: number }) {
           現在改成應用內開啟，表格現問 Rust 現渲染（見 HotwordSupportTable）。 */}
       <p>
         <RichText text={t(deliveryMessageKey(state.ui, state.undecidedReason))} />
+        {/* [自訂] 對照表列的是雲端服務，本 fork 用不到 */}
+        {SHOW_CLOUD_HOTWORD_TABLE && (
         <button
           type="button"
           onClick={() => setTableOpen(true)}
@@ -255,6 +263,7 @@ function HotwordDeliveryNotice({ hotwordCount }: { hotwordCount: number }) {
         >
           {t('dict.delivery.openTable')}
         </button>
+        )}
       </p>
       {/* 回落會翻轉結論的那兩家（OpenAI live / Gemini live）必須說明，否則使用者看到的
           結論會在建連失敗那一次悄悄失效，而他不會知道。 */}
@@ -492,6 +501,7 @@ export default function Dictionary() {
   const [tab, setTab] = useState<Tab>('hotwords')
   const [exportMessage, setExportMessage] = useState('')
   const [warnDismissed, setWarnDismissed] = useState(false)
+  const [pendingTheme, setPendingTheme] = useState<{ id: string; name: string } | null>(null)
   const {
     hotwords,
     builtinSetWords,
@@ -557,6 +567,7 @@ export default function Dictionary() {
           <div className="flex gap-1 rounded-lg border border-border p-0.5">
             <button
               type="button"
+              aria-pressed={tab === 'hotwords'}
               onClick={() => setTab('hotwords')}
               className={cn(
                 'rounded-md px-3 py-1 text-xs transition-colors',
@@ -565,6 +576,7 @@ export default function Dictionary() {
             >{t('dict.tabHotwords')}</button>
             <button
               type="button"
+              aria-pressed={tab === 'replacement'}
               onClick={() => setTab('replacement')}
               className={cn(
                 'rounded-md px-3 py-1 text-xs transition-colors',
@@ -586,6 +598,7 @@ export default function Dictionary() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={t('dict.searchPlaceholder')}
+                aria-label={t('dict.searchPlaceholder')}
                 className="w-52 rounded-md border border-input-border bg-input-bg py-1.5 pl-8 pr-3 text-sm"
               />
             </div>
@@ -629,7 +642,7 @@ export default function Dictionary() {
                 </p>
               }
             >
-              <Info className="h-3.5 w-3.5 shrink-0 cursor-help text-muted-foreground/50 transition-colors hover:text-muted-foreground" />
+              <Info role="img" aria-label={t('settings.helpAria', { label: t('nav.hotwords') })} className="h-3.5 w-3.5 shrink-0 cursor-help text-muted-foreground/50 transition-colors hover:text-muted-foreground" />
             </Tooltip>
           </p>
 
@@ -669,6 +682,7 @@ export default function Dictionary() {
                 }
               }}
               placeholder={t('dict.newCategoryPlaceholder')}
+              aria-label={t('dict.newCategoryPlaceholder')}
               className="flex-1 rounded-md border border-input-border bg-input-bg px-3 py-1.5 text-sm"
             />
             <Button
@@ -721,7 +735,7 @@ export default function Dictionary() {
                           <Tooltip content={t('dict.deleteCategory')}>
                             <button
                               type="button"
-                              onClick={() => void removeTheme(theme.id)}
+                              onClick={(event) => { event.currentTarget.focus(); setPendingTheme({ id: theme.id, name: theme.name }) }}
                               className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
                               aria-label={t('dict.deleteTheme', { name: theme.name })}
                             >
@@ -729,6 +743,7 @@ export default function Dictionary() {
                             </button>
                           </Tooltip>
                           <Switch
+                            ariaLabel={theme.name}
                             checked={active}
                             onChange={() => void toggleCustomTheme(theme.id)}
                             size="sm"
@@ -830,6 +845,7 @@ export default function Dictionary() {
                             </Tooltip>
                           )}
                           <Switch
+                            ariaLabel={setDef.label}
                             checked={active}
                             onChange={() => void toggleBuiltinSet(key)}
                             size="sm"
@@ -917,6 +933,16 @@ export default function Dictionary() {
             </div>
           )}
         </>
+      )}
+
+      {pendingTheme && (
+        <ConfirmDialog
+          title={t('dict.deleteCategory')}
+          body={t('dict.deleteThemeBody', { name: pendingTheme.name })}
+          confirmLabel={t('common.delete')}
+          onConfirm={() => void removeTheme(pendingTheme.id)}
+          onClose={() => setPendingTheme(null)}
+        />
       )}
     </div>
   )

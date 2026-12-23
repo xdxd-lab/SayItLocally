@@ -1,6 +1,6 @@
 # [自訂] SC-57：雲端煙霧測試。只能手動觸發，不用 secrets 也不用第三方 action。
 # 在 GitHub 的 macOS runner 建置一次，下載並核對 SenseVoice 權重，對內建測試語音轉寫。
-# runner 可選：macos-15（arm64）常因容量不足排不到，可改選 macos-14 或 Intel 的 macos-15-intel。
+# runner 可選：預設 Intel 的 macos-15-intel。macos-15（arm64）常因容量不足排不到。
 name: cloud-smoke
 
 on:
@@ -9,11 +9,10 @@ on:
       runner:
         description: macOS runner label
         type: choice
-        default: macos-15
+        default: macos-15-intel
         options:
-          - macos-15
-          - macos-14
           - macos-15-intel
+          - macos-15
       breeze:
         # SC-68：另外下載 Breeze ASR 25（約 1.6 GB，固定 commit）並實際辨識內建測試語音。
         description: Also verify Breeze ASR 25

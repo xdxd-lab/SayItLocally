@@ -67,6 +67,11 @@ export interface ParsedReplacement {
  * - 無分隔符的行：整行作為「原文」，替換為留空（即刪除該文本）。
  * - 原文為空的行忽略。
  */
+/** [自訂] 是否已有相同原文的規則。同一原文只留一條。 */
+export function hasReplacementFor(rules: readonly { from: string }[], from: string): boolean {
+  return rules.some((rule) => rule.from === from.trim())
+}
+
 export function parseBatchReplacements(input: string): ParsedReplacement[] {
   const separators = ['\t', '=>', '->', '，', ','] // i18n-allow: 中文批次輸入分隔符
   const result: ParsedReplacement[] = []

@@ -92,8 +92,8 @@ export default function AIInstructionsPage() {
   // 預設之間的重複不在這裡攔：handleSetPresetShortcut 會自動把舊的清掉（後設的贏）。
   const validatePresetShortcut = async (value: string): Promise<string | null> => {
     if (!value) return null
-    const ptt = await getSetting('shortcutPTT', 'AltRight') as string
-    const handsFree = await getSetting('shortcutHandsFree', 'Alt+L') as string
+    const ptt = await getSetting<string>('shortcutPTT')
+    const handsFree = await getSetting<string>('shortcutHandsFree')
     if (value === ptt) return t('aiInstructions.conflictPtt')
     if (value === handsFree) return t('aiInstructions.conflictHandsFree')
     return null

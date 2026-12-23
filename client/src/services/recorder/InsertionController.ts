@@ -1,5 +1,6 @@
 import { addRuntimeEvent } from '../debugLog'
 import { isUnconfirmedPaste } from './helpers'
+import { ownWindowAcceptsText } from './ownWindowFocus'
 import type { PasteService, ProbeResult } from './PasteService'
 
 /** 插字的結果。stale = 這一代中途失效了，呼叫方什麼都不用做。 */
@@ -29,7 +30,10 @@ export interface InsertionOptions {
  * 根據結果改狀態、彈卡片仍由編排器做。
  */
 export class InsertionController {
-  constructor(private readonly paste: PasteService) {}
+  constructor(
+    private readonly paste: PasteService,
+    private readonly ownWindowReady: () => boolean = ownWindowAcceptsText,
+  ) {}
 
   async insert(text: string, opts: InsertionOptions): Promise<InsertionOutcome> {
     const insertionStartedAt = Date.now()
@@ -100,6 +104,16 @@ export class InsertionController {
 
     await opts.beforeIrreversiblePaste()
     if (!opts.isCurrent()) return STALE
+
+    // [自訂] macOS 原生端對本 App 不查焦點欄位，一律當成可編輯。焦點不在輸入框時，
+    // 貼上會回報成功、文字卻不見，所以在這裡看一眼 DOM，不行就交給結果卡。
+    if (probe.isCurrentAppProcess && !this.ownWindowReady()) {
+      addRuntimeEvent('info', 'recorder', 'No text field is focused in SayItLocally; showing fallback card', {
+        probeId: probe.probeId,
+        gate: probe.gate,
+      })
+      return { kind: 'fallback', reason: 'not_editable' }
+    }
 
     // Target was editable → paste (pass the captured probe so Rust uses the original hwnd)
     const pasteStartedAt = Date.now()

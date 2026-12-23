@@ -2,11 +2,14 @@ import { useEffect, useState } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Mic, Clock, Type, Zap } from 'lucide-react'
 import { getStats, type Stats, getSetting } from '@/services/store'
+import { getDefault } from '@/services/defaults'
 import { SHORTCUTS_CHANGED_EVENT, listen } from '@/services/bridge'
 // [自訂] S24／L-25 首頁回饋區塊已註解停用（會開啟 sayitapp.site/feedback.html）：
 // import FeedbackSection from '@/components/FeedbackSection'
 import { displayShortcut } from '@/lib/shortcutKeys'
 import { formatCompactNumber } from '@/lib/compactNumber'
+import { homeShortcutHint, statsVisibility } from '@/lib/localGuidance'
+import HistoryOffNotice from '@/components/HistoryOffNotice'
 import { useT } from '@/i18n/useT'
 import BrandBanner from '@/components/BrandBanner'
 // [自訂] 啟動公告已註解停用（日後移除）：
@@ -37,7 +40,10 @@ function WithKeyChip({ template, keyLabel, chipClassName }: {
 export default function Home() {
   const t = useT()
   const [stats, setStats] = useState<Stats>({ totalDurationSec: 0, totalChars: 0 })
-  const [handsFreeKey, setHandsFreeKey] = useState('AltRight')
+  // 首幀就用平台預設（mac 是右 ⌘），不寫死成 Windows 的右 Alt
+  const [handsFreeKey, setHandsFreeKey] = useState(() => getDefault<string>('shortcutHandsFree', ''))
+  const [pttKey, setPttKey] = useState(() => getDefault<string>('shortcutPTT', ''))
+  const [historyEnabled, setHistoryEnabled] = useState<boolean | null>(null)
 
   useEffect(() => {
     const loadStats = () => getStats().then(setStats)
@@ -47,13 +53,19 @@ export default function Home() {
     // （頁面不會重新掛載）時，口述完數字一直不動，要切走再切回來才更新。
     const unlistenHistory = listen('history-updated', () => { void loadStats() })
 
-    const loadHandsFreeKey = () =>
-      getSetting('shortcutHandsFree', 'AltRight').then((value) => setHandsFreeKey(value as string))
-    void loadHandsFreeKey()
+    void getSetting('historyEnabled', false)
+      .then((value) => setHistoryEnabled(Boolean(value)))
+      .catch(() => { })
+
+    const loadShortcuts = () => {
+      void getSetting<string>('shortcutHandsFree').then(setHandsFreeKey).catch(() => { })
+      void getSetting<string>('shortcutPTT').then(setPttKey).catch(() => { })
+    }
+    loadShortcuts()
     // 快捷鍵變化時（嚮導 / 設定頁修改）即時重新整理首頁提示，無需切換路由
-    window.addEventListener(SHORTCUTS_CHANGED_EVENT, loadHandsFreeKey)
+    window.addEventListener(SHORTCUTS_CHANGED_EVENT, loadShortcuts)
     return () => {
-      window.removeEventListener(SHORTCUTS_CHANGED_EVENT, loadHandsFreeKey)
+      window.removeEventListener(SHORTCUTS_CHANGED_EVENT, loadShortcuts)
       void unlistenHistory.then((fn) => fn())
     }
   }, [])
@@ -81,7 +93,7 @@ export default function Home() {
       : 0
   const savedTime = formatTime(Math.round(stats.totalChars / 50) * 60)
 
-  const handsFreeKeyLabel = displayShortcut(handsFreeKey).join(' + ')
+  const shortcutHint = homeShortcutHint(handsFreeKey, pttKey)
 
   const cards = [
     { icon: Clock, label: t('home.statTotalTime'), ...totalTime },
@@ -90,7 +102,11 @@ export default function Home() {
     { icon: Type, label: t('home.statSpeed'), value: `${avgWordsPerMin}`, extraValue: null, unit: t('home.unitCharsPerMinute'), extraUnit: null },
   ]
 
-  const isNewUser = stats.totalDurationSec === 0 && stats.totalChars === 0
+  // [自訂] 統計隨歷史記錄寫入；歷史保存預設關閉，數字不會動，要照實說明
+  const { notice: showHistoryOff, numbers: showStats } = statsVisibility(
+    historyEnabled,
+    stats.totalDurationSec > 0 || stats.totalChars > 0,
+  )
 
   return (
     <div className="max-w-4xl mx-auto">
@@ -98,28 +114,22 @@ export default function Home() {
       <BrandBanner />
       <h1 className="mb-4 text-2xl font-bold">{t('home.title')}</h1>
       <p className="mb-8 text-sm text-muted-foreground">
-        <WithKeyChip
-          template={t('home.subtitle')}
-          keyLabel={handsFreeKeyLabel}
-          chipClassName="px-1.5 py-0.5 text-muted-foreground bg-secondary border border-border rounded"
-        />
+        {shortcutHint.shortcut ? (
+          <WithKeyChip
+            template={t(shortcutHint.textKey)}
+            keyLabel={displayShortcut(shortcutHint.shortcut).join(' + ')}
+            chipClassName="px-1.5 py-0.5 text-muted-foreground bg-secondary border border-border rounded"
+          />
+        ) : t(shortcutHint.textKey)}
       </p>
 
       {/* [自訂] 啟動公告已註解停用（日後移除）：<NoticeBanner /> */}
 
-      {isNewUser && (
-        <div className="mb-6 rounded-xl border border-border bg-muted/30 px-5 py-5 text-center">
-          <p className="text-sm text-muted-foreground">
-            <WithKeyChip
-              template={t('home.newUserHint')}
-              keyLabel={handsFreeKeyLabel}
-              chipClassName="px-1.5 py-0.5 text-muted-foreground bg-secondary border border-border rounded text-xs"
-            />
-          </p>
-        </div>
+      {showHistoryOff && (
+        <HistoryOffNotice className="mb-6" messageKey={showStats ? 'home.statsPaused' : 'home.statsOff'} />
       )}
 
-      <div className="grid grid-cols-2 gap-4">
+      {showStats && <div className="grid grid-cols-2 gap-4">
         {cards.map(({ icon: Icon, label, value, extraValue, unit, extraUnit }) => (
           <Card key={label}>
             <CardContent className="flex items-center gap-4 p-6">
@@ -140,7 +150,7 @@ export default function Home() {
             </CardContent>
           </Card>
         ))}
-      </div>
+      </div>}
 
       {/* [自訂] S24／L-25 已註解停用：<div className="mt-6"><FeedbackSection /></div> */}
     </div>

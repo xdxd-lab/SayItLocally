@@ -189,7 +189,7 @@ export default function BackupSection() {
         setImportConfirm({ kind, path })
       }
     } catch (error) {
-      setActionError(t('backup.importFailed', { message: String(error) }))
+      setActionError(t('backup.importFailed', { message: describeBackupTransferError(error) }))
     } finally {
       setBusyAction(null)
     }

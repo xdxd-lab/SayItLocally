@@ -143,7 +143,7 @@ export default function AsrTestSection({ workMode }: { workMode: WorkMode }) {
         const clientMeta = await getClientRuntimeInfo().catch(() => null)
 
         const r = await new Promise<{ text: string; asrMs: number }>((resolve, reject) => {
-          const timeout = setTimeout(() => { try { sock.close() } catch { } reject(new Error(t('asrTest.timeout'))) }, 30000)
+          const timeout = setTimeout(() => { try { sock.close() } catch { /* 可能還沒連上，關不掉也無妨 */ } reject(new Error(t('asrTest.timeout'))) }, 30000)
           const sock = new WebSocket(wsUrl)
           sock.binaryType = 'arraybuffer'
           sock.onopen = () => {
@@ -182,7 +182,7 @@ export default function AsrTestSection({ workMode }: { workMode: WorkMode }) {
                 reject(new Error(msg.message || t('asrTest.serverError')))
                 sock.close()
               }
-            } catch { }
+            } catch { /* 不是 JSON 的訊息直接略過，最後由逾時收尾 */ }
           }
           sock.onerror = () => { clearTimeout(timeout); reject(new Error(t('asrTest.wsFailed'))) }
         })

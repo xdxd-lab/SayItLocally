@@ -1,186 +1,111 @@
-<!-- fork-notice:start -->
 <p align="center">
   <img src="docs/images/banner.svg" width="100%" alt="SayItLocally：對話泡泡放出多道紫、藍、青、金的半透明光流，彼此交織、交會處閃現金色光輝，隨時間流向右方，在半透明的紙上匯成文字；存下的紀錄上仍不時閃著光點。這是開發者自己的紀錄，驗證過去、指引未來，全程留在自己的電腦裡、不外流。">
 </p>
 
 # SayItLocally
 
+**在 Mac 上按一下快速鍵，說話，文字就出現在游標位置。辨識全程在本機執行，語音與文字不上傳。**
+
+透過說話記錄自己重要的文字，驗證過去，指引未來。
+
+[![授權：AGPL-3.0](https://img.shields.io/badge/授權-AGPL--3.0-blue.svg)](LICENSE)
+![平台：macOS 14 以上，Apple 晶片](https://img.shields.io/badge/平台-macOS_14+_·_Apple_晶片-lightgrey.svg)
+![狀態：未經實機驗證](https://img.shields.io/badge/狀態-未經實機驗證-orange.svg)
+
+> **English:** A personal, local-only fork of [crosswk/SayIt](https://github.com/crosswk/SayIt) for macOS on Apple silicon. Speech recognition runs entirely on your Mac. Cloud recognition, server mode, announcements and in-app updates are disabled. There are no prebuilt binaries, and the app has not yet been verified on a real device.
+
 > [!IMPORTANT]
-> **SayItLocally 是 [crosswk/SayIt](https://github.com/crosswk/SayIt) 的個人自用 fork，目標是「透過說話，把開發者自己重要的文字記錄下來，驗證過去，指引未來；只用本機辨識，語音、文字與使用資訊都不外流」。** 原名 SayIt，2026-11-19 10:50 更名；上游的名稱、網址、授權與著作權聲明皆保留。
->
-> - 基準版本：上游 commit `4fdeae9`（2026-11-09），client `0.2.5`；本 fork 版本 `0.1.0`（第一個自建版本）
-> - 只保留 **Local 模式**（Server、Cloud API 入口已移除）；**AI 校對預設關閉**；**歷史記錄與錄音預設不保存**
-> - 已停用：啟動公告、自動更新（檢查、下載、結束時安裝）、Google Fonts、意見回饋／診斷／ASR 校正上傳；CSP 已收緊
-> - 嚴禁 DeepSeek；日後 AI 校對只考慮本機 Ollama
-> - 介面與文件只用正體中文（台灣）。上游的簡體中文說明、供應商教學，以及畫面含簡體或 DeepSeek 的截圖已移除；下方上游說明中與「只用本機」矛盾的敘述以「本 fork」註記更正
-> - 不使用官方安裝檔，一律從原始碼自行建置：App 名稱 `SayItLocally.app`，bundle ID `com.sayitlocally.desktop`
->
-> 外流風險的完整登錄、處理方式與進度見 **[`security/`](security/README.md)**。
->
-> ⚠️ 所有修改**尚未實際執行、尚未斷網實測、尚未抓封包驗證**。
->
-> 依 AGPL-3.0 第 5 條聲明：本 fork 自 2026-11-19 起修改上游程式碼，修改處以 `[自訂]` 註解標示，完整變更見 git 歷史。
-<!-- fork-notice:end -->
+> **目前沒有可下載的安裝檔。** 0.1.0 尚未建置，修改也還沒有在實機上執行、斷網測試或抓封包驗證。Rust 測試全數通過，前端測試仍有 17 項既有失敗（見 [清單](handoff/vitest-known-failures-17.txt)）。自動測試不能取代實機驗證。
 
----
+## 功能
 
-> 以下為**上游 SayIt 的原始說明**，保留供參考。其中的官方安裝檔下載連結**不適用於本 fork**，請勿使用。
->
-> ⚠️ **使用前請注意（S54、S53）**：
-> - 下方的「Download」、release 徽章連到**上游官方安裝檔**，不含本 fork 的任何強化（會連上游伺服器、公告、更新等）。
-> - 「Try the web demo」（`sayitapp.site`）是**上游的線上服務**，會把你的語音上傳到對方伺服器辨識，與本 fork「語音不離開本機」的目標相反。
-> - 倉庫中的 `v0.2.5` 標籤是**上游原版**，不是本 fork 的強化版。本 fork 自 2026-11-21 起版本號為 `0.2.6`，2026-11-27 起改為 `0.1.0`（第一個自建版本，標籤屆時為 `v0.1.0`）；既有的 `v0.2.6-local.1` 標籤只是原始碼快照。版本號與上游的同號版本無關，請以 `hardening/local-only` 分支為準。
+- **在任何 App 裡口述**：預設按一下右 ⌘ 開始，再按一下結束並插入文字；也可以按住右 ⌥ 說話。快速鍵可以更改。
+- **八種本機模型**：依速度、準確度與語言選擇，可用時以 Metal 加速。
+- **台灣正體輸出**：中文辨識結果自動轉成台灣正體與慣用詞。辨識語言指定日文，或句子含假名時不轉換。
+- **不貼錯地方**：貼上前若偵測到前景 App、視窗或輸入欄位已經改變，就不貼上，改為顯示文字讓你自行拷貝。部分 App 不提供視窗或欄位資訊，這時只能核對 App。
+- **自己決定要不要留紀錄**：歷史與錄音預設不保存。想回顧、搜尋或匯出時，到「設定」開啟「歷史記錄」；要重播或重新辨識，另外開啟「音訊保留」。資料只存在這台電腦。
+- **選用的 AI 整理**：預設關閉，只接受本機的 [Ollama](https://ollama.com)。
+- **正體中文與英文介面**。
 
-<div align="center">
+## 隱私
 
-<img src="docs/images/readme/icon.png" width="80" height="80" alt="SayIt">
+| 項目 | 做法 |
+|---|---|
+| 語音辨識 | 只在本機執行。雲端 API 與伺服器模式已停用 |
+| AI 整理 | 預設關閉。只能連到本機位址的 Ollama，請避免選用 Ollama 的雲端模型 |
+| 歷史與錄音 | 預設不保存 |
+| 公告、更新檢查、意見回饋、診斷上傳 | 已停用 |
+| 對外連線 | App 只在你下載模型時連到 Hugging Face 與它的下載主機，下載後核對大小與 SHA-256。「關於」頁的 GitHub 連結會用瀏覽器開啟 |
 
-# SayIt
+以上是程式碼的設計，尚未以封包擷取驗證。每一項風險的處理方式與進度見 [安全與隱私強化紀錄](security/README.md)。
 
-**Just say it, and write well**
+## 模型
 
-Open-source voice typing for Windows and macOS. Press a shortcut and speak—SayIt transcribes, cleans up, and inserts polished text wherever your cursor is.
+第一次使用要先準備一個模型：在「語音引擎」頁下載，或依 [LuLu 指引](security/lulu-guide.md) 手動放入。之後辨識不需要網路。
 
-[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](./LICENSE)
-[![Platform: Windows | macOS](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-0078D6)](https://github.com/crosswk/SayIt/releases/latest)
-[![Latest release](https://img.shields.io/github/v/release/crosswk/SayIt?label=release)](https://github.com/crosswk/SayIt/releases/latest)
+| 模型 | 下載大小 | 語言 | 適合 |
+|---|---|---|---|
+| SenseVoice Small（預設） | 253 MB | 中、英、日、韓、粵 | 速度快，日常首選 |
+| Parakeet Unified EN | 477 MB | 英文 | 只說英文 |
+| Nemotron 3.5 ASR | 496 MB | 32 種語言地區 | 多語言混用 |
+| Qwen3-ASR 0.6B | 850 MB | 約 30 種語言 | 較輕量的多語言選擇 |
+| Fun-ASR Nano | 891 MB | 中、英、日 | 中文口述 |
+| Qwen3-ASR 1.7B | 1.32 GB | 約 30 種語言 | 重視準確度 |
+| Qwen3-ASR 1.7B 高精度 | 1.52 GB | 約 30 種語言 | 準確度優先，較慢 |
+| Breeze ASR 25 | 1.67 GB | 中文（台灣）、英文 | 台灣華語與中英夾雜，較慢 |
 
-**[Download for Windows or Mac](https://github.com/crosswk/SayIt/releases/latest)** · **[Try the web demo](https://sayitapp.site)**
+速度與準確度的描述沿用模型目錄，尚未在實機上比較。
 
-</div>
+## 從原始碼建置
 
-## Why SayIt?
+**需要**
 
-Typing is often the slowest part of working with AI. SayIt turns speech into text you can use immediately, while keeping the important choices in your hands:
+- Apple 晶片的 Mac，macOS 14 以上
+- Xcode Command Line Tools、CMake
+- arm64 版 Node.js
+- 以 rustup 安裝的 Rust 1.100.0（版本固定於 [`rust-toolchain.toml`](client/src-tauri/rust-toolchain.toml)）
 
-- **Voice typing anywhere** — dictate into editors, chat apps, browsers, and other apps on Windows and macOS.
-- **Editable AI cleanup** — remove filler words, repair recognition errors, format ideas, or keep a faithful transcript. Every prompt is yours to change.
-- **Context-aware writing** (off by default) — reads the text around your cursor so new dictation matches its tone and terminology. Select text first and your speech becomes an editing instruction—translate, tighten, rewrite, or ask a question—replacing the selection directly. Selection edits use your current AI model by default; choose a separate saved model in AI cleanup → Context awareness. Password fields are skipped.
-- **Flexible speech recognition** — use a cloud ASR provider, run a local GGUF model on your own GPU, connect to the public trial server, or host your own backend. *(This fork: local GGUF models only; cloud ASR, the public trial server and self-hosted backends are not available.)*
-- **English and Chinese interface** — the UI follows your system language and can be switched at any time. *(This fork: English and Traditional Chinese (Taiwan) only.)*
-- **Hotwords and per-app rules** — improve names and technical terms, then change cleanup behavior automatically for different apps.
-- **Overlay feedback** — a small waveform overlay shows recording state and elapsed time, with optional live captions while you speak.
-- **Transparent data flow** — the app shows which mode is active and where audio and text are processed.
-- **Local history and diagnostics** — review recordings, re-transcribe them, and collect useful troubleshooting details without guesswork.
+**建置**
 
-## Choose how it runs
+離線腳本只使用本機已有的 npm 與 Cargo 快取，缺少套件時會停下，不會自行下載。它只能降低連網的機會，不保證零外連，執行前請先讀 [離線建置說明](security/build-offline.md)。
 
-| Mode | Best for | Data flow |
-| --- | --- | --- |
-| **Local mode** | Privacy and offline use | Speech recognition stays on your PC. With AI cleanup off, nothing leaves the device. |
-| **Cloud API mode** *(removed in this fork)* | The best balance for personal use | Your PC talks directly to the ASR and AI providers you configure. No SayIt server is involved. |
-| **Server mode** *(removed in this fork)* | Teams and managed deployments | Audio is processed by a SayIt backend you control—or by the public trial server for a quick start. |
-
-Local recognition ships seven GGUF models, with GPU acceleration when available: Parakeet Unified EN (fastest and most accurate for English), SenseVoice Small, Fun-ASR Nano, Nemotron 3.5 ASR (32 languages), and three Qwen3-ASR sizes. Upstream also supports cloud recognition providers and cloud AI cleanup providers. *(This fork: speech recognition runs only on this computer, cloud providers are not used, AI cleanup is off by default and will only ever consider a local Ollama; DeepSeek is blocked.)*
-
-## A closer look
-
-*(This fork: screenshots whose screen showed Simplified Chinese text or DeepSeek have been removed.)*
-
-<div align="center">
-
-<img src="docs/images/readme/home-en.png" width="760" alt="SayIt home screen showing dictation stats and a feedback box">
-
-*Older upstream screenshot of Home, showing dictation stats, the active shortcut, and a feedback box.*
-
-<br>
-
-<img src="docs/images/readme/voice-engine-en.png" width="760" alt="Voice engine settings with Local, Cloud API, and Server mode cards above the model list">
-
-*Older upstream screenshot of Voice Engine, showing Local, Cloud API, and Server modes. SayItLocally offers local speech recognition only.*
-
-<br>
-
-<img src="docs/images/readme/ai-cleanup-en.png" width="760" alt="AI cleanup settings showing built-in presets and per-app rules">
-
-*Older upstream screenshot showing AI cleanup turned on, with built-in presets and per-app rules. AI cleanup is off by default in SayItLocally.*
-
-<br>
-
-<img src="docs/images/readme/appearance-en.png" width="760" alt="Appearance settings with app themes, waveform themes, overlay width, and a live overlay preview">
-
-*Older upstream screenshot of Appearance, showing cloud live captions turned on. SayItLocally has live captions off by default and uses local speech recognition only.*
-
-</div>
-
-## Get started
-
-1. Download the latest release: `SayIt_<version>_x64-setup.exe` for Windows 10 and 11, or `SayIt_<version>_arm64.dmg` for Macs with Apple silicon on macOS 14 or later.
-2. Open SayIt and choose a voice engine. The default public server is enough for a quick trial. *(This fork: there is no server option; download a local model instead.)*
-3. Press the configured shortcut in any app and speak. By default you press once to start and again to finish; hold-to-talk is available too, under a separate shortcut.
-
-For regular use, choose Local mode or add your own cloud provider keys from the in-app settings. The provider console links are available beside each key field. *(This fork: Local mode only.)*
-
-### First launch on a Mac
-
-The Mac app is signed but not notarized by Apple, so macOS asks you to confirm it once:
-
-1. Open the dmg and drag SayIt into Applications. Don't run it from the dmg, or updates can't be installed. *(This fork: in-app updates are disabled; install a new build by replacing the app yourself.)*
-2. Open SayIt from Applications. When macOS says it can't verify the developer, click Done, then go to System Settings → Privacy & Security, scroll down, and click Open Anyway next to the message about SayIt.
-3. Allow the microphone when asked, and turn SayIt on under System Settings → Privacy & Security → Accessibility. Shortcuts, pasting and reading the text around the cursor all need Accessibility.
-
-The default shortcuts on a Mac are Right ⌘ for hands-free (press to start, press again to finish) and Right ⌥ for hold-to-talk. Later updates install from inside the app. *(This fork: in-app updates are disabled.)*
-
-## Self-hosting
-
-*(This fork: the `server/` directory has been removed. For the self-hosted backend, see the upstream repository at https://github.com/crosswk/SayIt .)*
-
-## Performance reference
-
-Qwen3-ASR-1.7B with vLLM on an AWS EC2 `g5.xlarge` (NVIDIA A10G 24 GB):
-
-| Audio length | ASR latency | RTF |
-| --- | --- | --- |
-| 30 seconds | ~0.8 s | 0.025 |
-| 1 minute | ~1.6 s | 0.026 |
-| 2 minutes | ~2.1 s | 0.017 |
-| 3 minutes | ~2.5 s | 0.014 |
-| 5 minutes | ~3.0 s | 0.010 |
-
-## Development
-
-### Desktop client
-
-```bash
+```sh
 cd client
-npm install
-npm run tauri dev
+scripts/macos/build-offline.sh --install
 ```
 
-Requirements: Node.js 18+, Rust 1.75+, CMake 3.20+, and the Vulkan SDK. The first native build compiles the C++ speech engine and may take around 20 minutes; later builds use the cache.
+`--install` 會先用本機 npm 快取執行 `npm ci`。腳本預設只產生 `SayItLocally.app`，使用 ad hoc 簽章，沒有經過 Apple 公證。
 
-On non-English Windows installations, set `CL=/utf-8` before building so MSVC reads UTF-8 source files correctly.
+**第一次開啟**
 
-On macOS (Apple silicon), install the Xcode Command Line Tools (`xcode-select --install`) instead of the Vulkan SDK; local models run on Metal. Release builds come from `client/scripts/macos/build-release.sh`.
+1. 依 [LuLu 指引](security/lulu-guide.md) 準備好對外連線的封鎖規則。
+2. 允許「麥克風」權限，用來錄音。
+3. 在「系統設定 → 隱私權與安全性 → 輔助使用」開啟 SayItLocally，快速鍵與插入文字都需要它。
+4. 依同一份指引手動放入模型，就能開始口述。若要改在 App 內下載，先依指引的備案暫時放行，完成後恢復封鎖。
 
-## Project layout
+## 專案結構
 
 ```text
-SayIt/
-├── client/       # Tauri + React desktop client
-├── docs/         # Images
-└── dev-docs/     # Internal development notes
+client/       Tauri 2 + React 桌面程式
+  src/        介面與錄音流程
+  src-tauri/  Rust：本機辨識、貼上、儲存、快速鍵
+security/     外流風險登錄、掃描紀錄與建置安全
+handoff/      目前狀態與未完成事項
+tools/        簡體字掃描與中文轉換測試
 ```
 
-*(This fork: the upstream `server/` directory has been removed, `docs/` now holds images only, and `dev-docs/` is not included in this repository.)*
+開發與驗證方式見 [貢獻指南](CONTRIBUTING.md)，版本變更見 [更新記錄](CHANGELOG.md)。
 
-## Community
+## 與上游的關係
 
-Upstream discussion happens in [GitHub issues](https://github.com/crosswk/SayIt/issues). *(This fork: the upstream WeChat QR codes have been removed.)*
+SayItLocally 修改自 [crosswk/SayIt](https://github.com/crosswk/SayIt)，基準為 commit [`4fdeae9`](https://github.com/crosswk/SayIt/commit/4fdeae9)（2026-11-09，0.2.5）。感謝原作者 crosswk 與所有貢獻者。
 
-## Contributing
+- 本 fork 自 2026-11-19 起修改，與上游不同的程式碼以 `[自訂]` 註解標示，完整變更見 Git 歷史。
+- 上游的修正只挑本機模式用得到的，逐項手動移植。
+- 上游的安裝檔與網頁版不含本 fork 的修改，隱私行為也不同。
+- 倉庫裡的 `v0.2.5` 等標籤是上游版本，`v0.1.0` 也是上游的，不是本 fork 的 0.1.0。`v0.2.6-local.1` 是本 fork 的早期原始碼快照。
+- 與 SayIt 本身有關的問題，請到 [上游倉庫](https://github.com/crosswk/SayIt/issues) 回報。
 
-Bug reports, focused pull requests, and feature discussions are welcome. Please open a [GitHub issue](https://github.com/crosswk/SayIt/issues) or read the [contribution guide](CONTRIBUTING.md) before submitting a larger change.
+## 授權
 
-## Contributors
-
-<!-- ALL-CONTRIBUTORS-LIST:START -->
-| [<img src="https://github.com/crosswk.png" width="60"><br><sub>crosswk</sub>](https://github.com/crosswk) | [<img src="https://avatars.githubusercontent.com/u/76263028" width="60"><br><sub>Claude (Anthropic)</sub>](https://claude.ai) |
-|:---:|:---:|
-<!-- ALL-CONTRIBUTORS-LIST:END -->
-
-## License
-
-[GNU Affero General Public License v3.0](./LICENSE)
-
-You may use, modify, and self-host SayIt. If you distribute a modified version or run it as a network service, the corresponding source must remain available under the same license.
+[GNU Affero General Public License v3.0](LICENSE)。散布修改版，或以網路服務的形式提供時，須依同一授權提供對應的原始碼。第三方元件見 [第三方元件聲明](THIRD_PARTY_NOTICES.md)。

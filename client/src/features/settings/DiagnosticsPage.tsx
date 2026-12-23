@@ -12,11 +12,19 @@ import { Tooltip } from '@/components/ui/tooltip'
 import { providerLabel } from './aiProviderCatalog'
 import { asrCardIdOfLegacyProvider, findAsrProvider } from './asrProviderCatalog'
 import DiagnosticsReportPanel from './DiagnosticsReportPanel'
-import { t } from '@/i18n'
+import { t, type TranslationKey } from '@/i18n'
 import { RichText } from '@/i18n/RichText'
 import { useLocale } from '@/i18n/useT'
 
 type HealthStatus = 'ok' | 'error' | 'unknown' | 'disabled'
+
+/** 狀態圖示的文字說明，給讀屏使用。 */
+const HEALTH_STATUS_LABEL_KEYS: Record<HealthStatus, TranslationKey> = {
+  ok: 'diagnostics.status.ok',
+  error: 'diagnostics.status.error',
+  unknown: 'diagnostics.status.unknown',
+  disabled: 'diagnostics.status.disabled',
+}
 
 interface HealthItem {
   id: 'workMode' | 'asr' | 'localEngine' | 'compute' | 'ai'
@@ -302,6 +310,8 @@ export default function DiagnosticsPage() {
               <h2 className="text-lg font-semibold">{t('diagnostics.systemStatus')}</h2>
               <Tooltip content={checking ? t('diagnostics.checking') : t('diagnostics.refreshStatus')}>
                 <button
+                  type="button"
+                  aria-label={t('diagnostics.refreshStatus')}
                   onClick={() => void handleRefresh()}
                   disabled={checking}
                   className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
@@ -313,7 +323,9 @@ export default function DiagnosticsPage() {
             <div className="space-y-2">
               {health.map((item) => (
                 <div key={item.id} className="flex items-center gap-3 rounded-md border px-3 py-2">
-                  <StatusIcon status={item.status} />
+                  <span role="img" aria-label={t(HEALTH_STATUS_LABEL_KEYS[item.status])}>
+                    <StatusIcon status={item.status} />
+                  </span>
                   <span className="text-sm font-medium">{item.label}</span>
                   <span className="ml-auto text-sm text-muted-foreground">{item.detail}</span>
                 </div>
@@ -342,6 +354,7 @@ export default function DiagnosticsPage() {
                   <div key={i} className="overflow-hidden rounded-md border">
                     <button
                       type="button"
+                      aria-expanded={open}
                       onClick={() => setOpenFaq(open ? null : i)}
                       className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm font-medium transition-colors hover:bg-accent"
                     >
@@ -369,6 +382,8 @@ export default function DiagnosticsPage() {
                 {filterTabs.map((tab) => (
                   <button
                     key={tab.value}
+                    type="button"
+                    aria-pressed={logFilter === tab.value}
                     onClick={() => setLogFilter(tab.value)}
                     className={`rounded-md px-2.5 py-1 text-xs transition-colors ${logFilter === tab.value
                       ? 'bg-primary/10 text-primary'
@@ -390,11 +405,11 @@ export default function DiagnosticsPage() {
               ) : (
                 filteredEvents().map((event, i) => (
                   <div key={`${event.time}-${i}`} className={`rounded border px-3 py-1.5 text-xs ${levelBg(event.level)}`}>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-start gap-2">
                       <span className="shrink-0 text-muted-foreground/60">{formatTime(event.time)}</span>
                       <span className={`shrink-0 font-medium uppercase ${levelColor(event.level)}`}>{event.level}</span>
                       <span className="shrink-0 text-muted-foreground">[{event.source}]</span>
-                      <span className="min-w-0 flex-1 truncate">{event.message}</span>
+                      <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{event.message}</span>
                     </div>
                   </div>
                 ))
@@ -407,6 +422,8 @@ export default function DiagnosticsPage() {
               <div className="flex items-center gap-0.5">
                 <Tooltip content={t('diagnostics.refreshLog')}>
                   <button
+                    type="button"
+                    aria-label={t('diagnostics.refreshLog')}
                     onClick={() => void loadFileLog()}
                     className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                   >
@@ -415,6 +432,8 @@ export default function DiagnosticsPage() {
                 </Tooltip>
                 <Tooltip content={t('diagnostics.openLogFolder')}>
                   <button
+                    type="button"
+                    aria-label={t('diagnostics.openLogFolder')}
                     onClick={() => void openLogFolder()}
                     className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                   >

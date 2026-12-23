@@ -381,12 +381,13 @@ fn recreate_main_window(app: &tauri::AppHandle, launched_minimized: bool) {
 
 fn notify_main_window_unavailable() {
     let zh = matches!(locale::system_ui_lang(), locale::Lang::ZhTw);
+    // [自訂] 本分支不提供提交診斷，末句改為建議重新開機。
     // mac 上沒有系統匣、也不用右鍵：退出入口是螢幕頂部選單欄裡的 SayItLocally 圖示
     let text = match (zh, cfg!(target_os = "macos")) {
-        (true, false) => "SayItLocally 的主視窗沒能啟動，語音輸入暫時無法使用。\n\n請在系統匣圖示上按右鍵結束 SayItLocally，再重新開啟。如果反覆出現，請在設定裡提交診斷。",
-        (false, false) => "SayItLocally's main window failed to start, so voice input is unavailable for now.\n\nPlease quit SayItLocally from the tray icon and open it again. If this keeps happening, send a diagnostics report from Settings.",
-        (true, true) => "SayItLocally 的主視窗沒能啟動，語音輸入暫時無法使用。\n\n請點螢幕上方選單列裡的 SayItLocally 圖示，選「結束 SayItLocally」，再重新開啟。如果反覆出現，請在設定裡提交診斷。",
-        (false, true) => "SayItLocally's main window failed to start, so voice input is unavailable for now.\n\nPlease quit SayItLocally from its icon in the menu bar at the top of the screen, then open it again. If this keeps happening, send a diagnostics report from Settings.",
+        (true, false) => "SayItLocally 的主視窗沒能啟動，語音輸入暫時無法使用。\n\n請在系統匣圖示上按右鍵結束 SayItLocally，再重新開啟。如果反覆出現，請重新開機後再試。",
+        (false, false) => "SayItLocally's main window failed to start, so voice input is unavailable for now.\n\nPlease quit SayItLocally from the tray icon and open it again. If this keeps happening, restart your computer and try again.",
+        (true, true) => "SayItLocally 的主視窗沒能啟動，語音輸入暫時無法使用。\n\n請點螢幕上方選單列裡的 SayItLocally 圖示，選「結束 SayItLocally」，再重新開啟。如果反覆出現，請重新開機後再試。",
+        (false, true) => "SayItLocally's main window failed to start, so voice input is unavailable for now.\n\nPlease quit SayItLocally from its icon in the menu bar at the top of the screen, then open it again. If this keeps happening, restart your Mac and try again.",
     };
     #[cfg(target_os = "windows")]
     thread::spawn(move || {

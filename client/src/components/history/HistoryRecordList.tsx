@@ -11,6 +11,7 @@ import { getLocale, t } from '@/i18n'
 import { useT } from '@/i18n/useT'
 import { historyFailureReasonDisplay } from '@/i18n/displayNames'
 import { describeLocalModelError, errorDetailText } from '@/lib/errorMessages'
+import { saveOrRevert } from '@/lib/saveOrRevert'
 import { addRuntimeEvent } from '@/services/debugLog'
 import { useRecordingPlayback } from './useRecordingPlayback'
 import { AudioProgressBar } from './AudioProgressBar'
@@ -114,6 +115,7 @@ function HistoryItem({
   const [expanded, setExpanded] = useState(false)
   const [editing, setEditing] = useState(false)
   const [editText, setEditText] = useState('')
+  const [editFailed, setEditFailed] = useState(false)
   const [reprocessing, setReprocessing] = useState(false)
   const [reprocessError, setReprocessError] = useState('')
   const [downloading, setDownloading] = useState(false)
@@ -164,7 +166,7 @@ function HistoryItem({
   }, [onReprocess, reprocessing, record.id])
 
   // ── 編輯：自動儲存（失焦 / 離開頁面即存，無需按鈕）──
-  // 用 ref 儲存最新值，供失焦回撥與解除安裝清理讀取，避免閉包拿到舊值。
+  // 用 ref 儲存最新值，供失焦回撥與卸載清理讀取，避免閉包拿到舊值。
   const editTextRef = useRef('')
   const editingRef = useRef(false)
   const textRef = useRef(text)
@@ -176,26 +178,35 @@ function HistoryItem({
     editTextRef.current = text
     editingRef.current = true
     setEditText(text)
+    setEditFailed(false)
     setEditing(true)
   }, [text])
 
-  // 提交：僅當仍在編輯且內容有變化時寫回。冪等——重複呼叫（失焦後又解除安裝）不會重複儲存。
+  // 提交：僅當仍在編輯且內容有變化時寫回。冪等——重複呼叫（失焦後又卸載）不會重複儲存。
   const commitEdit = useCallback(async () => {
     if (!editingRef.current) return
     editingRef.current = false
     setEditing(false)
     const next = editTextRef.current
     if (!onEditRef.current || next === textRef.current) return
-    await onEditRef.current(next)
+    const onSave = onEditRef.current
+    // [自訂] 存不進去就回到編輯狀態並保留改過的文字，不讓它無聲消失
+    const saved = await saveOrRevert(async () => onSave(next), () => {
+      editTextRef.current = next
+      editingRef.current = true
+      setEditText(next)
+      setEditing(true)
+    })
+    setEditFailed(!saved)
   }, [])
 
-  // 取消：不儲存，直接退出（後續失焦/解除安裝因 editingRef=false 而跳過）。
+  // 取消：不儲存，直接退出（後續失焦/卸載因 editingRef=false 而跳過）。
   const cancelEdit = useCallback(() => {
     editingRef.current = false
     setEditing(false)
   }, [])
 
-  // 離開頁面（元件解除安裝）時若仍在編輯，自動儲存。
+  // 離開頁面（元件卸載）時若仍在編輯，自動儲存。
   useEffect(() => () => { void commitEdit() }, [commitEdit])
 
   const handleDownloadAudio = useCallback(async () => {
@@ -252,7 +263,9 @@ function HistoryItem({
                 <textarea
                   value={editText}
                   onChange={(e) => { setEditText(e.target.value); editTextRef.current = e.target.value }}
-                  autoFocus
+                  // 儲存失敗後重新出現時不搶焦點，使用者可能已經在別處打字
+                  autoFocus={!editFailed}
+                  aria-label={t('record.editText')}
                   rows={Math.min(Math.max(editText.split('\n').length, 2), 12)}
                   className="w-full resize-y rounded-md border border-input-border bg-input-bg px-2.5 py-1.5 text-sm leading-relaxed focus:border-input-focus-border focus:outline-none"
                   onBlur={() => { void commitEdit() }}
@@ -263,6 +276,12 @@ function HistoryItem({
                   }}
                 />
                 <span className="mt-1 inline-block text-[11px] text-muted-foreground/50">{t('record.editHint')}</span>
+                {editFailed && (
+                  <p role="alert" className="mt-1 text-xs text-destructive">
+                    {t('history.saveFailed')}{' '}
+                    <button type="button" onClick={() => void commitEdit()} className="underline underline-offset-2">{t('common.retry')}</button>
+                  </p>
+                )}
               </div>
             ) : isEmpty ? (
               <div className="flex items-center gap-2">
@@ -303,7 +322,7 @@ function HistoryItem({
             )}
           </div>
 
-          <div className={`flex h-fit shrink-0 self-start gap-0.5 transition-opacity group-hover:opacity-100 ${open ? 'opacity-100' : 'opacity-0'}`}>
+          <div className={`flex h-fit shrink-0 self-start gap-0.5 transition-opacity focus-within:opacity-100 group-hover:opacity-100 ${open ? 'opacity-100' : 'opacity-0'}`}>
             {!isEmpty && (
               <Tooltip content={copied ? t('record.copied') : t('record.copyText')} forceVisible={copied}>
                 <button
@@ -352,7 +371,11 @@ function HistoryItem({
 
             <Tooltip content={t('record.deleteRecord')}>
               <button
-                onClick={onDelete}
+                onClick={(event) => {
+                  // WebKit 點按鈕不會給焦點；先聚焦，確認視窗關閉後焦點才回得來
+                  event.currentTarget.focus()
+                  onDelete()
+                }}
                 className="rounded p-1 hover:bg-accent"
                 aria-label={t('record.delete')}
               >
@@ -364,8 +387,9 @@ function HistoryItem({
           {/* 展開動畫：grid 0fr→1fr，200ms ease-out。中途試過實測高度 + 自定義曲線 +
               內容淡入位移，疊得越多反而越碎，已經撤掉，別再往上加。 */}
           <div
-            className="col-span-2 grid grid-cols-subgrid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none"
-            style={{ gridTemplateRows: open ? '1fr' : '0fr' }}
+            // visibility 一起過渡：收合後裡面的按鈕不再能用 Tab 走到
+            className="col-span-2 grid grid-cols-subgrid transition-[grid-template-rows,visibility] duration-200 ease-out motion-reduce:transition-none"
+            style={{ gridTemplateRows: open ? '1fr' : '0fr', visibility: open ? 'visible' : 'hidden' }}
             aria-hidden={!open}
           >
             <div className="col-span-2 grid grid-cols-subgrid overflow-hidden">

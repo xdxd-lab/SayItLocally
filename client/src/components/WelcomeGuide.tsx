@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
-import { Mic, Sparkles, Globe, ArrowRight, ArrowLeft, CheckCircle2, AlertCircle, Keyboard } from 'lucide-react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Mic, Sparkles, ShieldCheck, ArrowRight, ArrowLeft, CheckCircle2, AlertCircle, Keyboard } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { getSetting, setSetting } from '@/services/store'
-import { getWorkMode } from '@/services/transcription'
-import { healthCheck } from '@/services/api'
+import { guideModelState } from '@/lib/localGuidance'
+import { getModeStatus, refreshModeStatus, subscribeModeStatus } from '@/stores/modeStatus'
 import { setPttSuppressed } from '@/services/recorder'
 import * as bridge from '@/services/bridge'
 import {
@@ -19,14 +20,14 @@ import {
 } from '@/features/settings/ShortcutInputs'
 import { refreshPTTSetting, setShortcutCaptureActive } from '@/services/webviewKeyboardFallback'
 import appIcon from '@/assets/icon-128.png'
-import { t, type TranslationKey } from '@/i18n'
+import { t } from '@/i18n'
 import { useT } from '@/i18n/useT'
 import { IS_MAC } from '@/lib/platform'
 import { getDefault } from '@/services/defaults'
 import { MacPermissionsPanel } from '@/components/MacPermissionsPanel'
 
 /** 免持的預設鍵（Windows 右 Alt，mac 右 ⌘） */
-const DEFAULT_HANDS_FREE: string = getDefault<string>('shortcutHandsFree') || 'AltRight'
+const DEFAULT_HANDS_FREE: string = getDefault<string>('shortcutHandsFree', '')
 
 /**
  * 免持鍵與「按住說話」撞在同一個鍵上時，兩個功能會被同一次按鍵同時觸發。
@@ -37,7 +38,7 @@ const DEFAULT_HANDS_FREE: string = getDefault<string>('shortcutHandsFree') || 'A
  */
 async function validateHandsFreeAgainstPTT(value: string): Promise<string | null> {
   if (!value) return null
-  const ptt = await getSetting('shortcutPTT', 'ControlRight') as string
+  const ptt = await getSetting<string>('shortcutPTT')
   return pttShortcutConflictsWithAccelerator(ptt, value)
     ? t('settings.shortcuts.conflictPtt')
     : null
@@ -116,12 +117,6 @@ function KeyboardHint({ activeKeys, pressed }: { activeKeys: string[]; pressed?:
   )
 }
 
-const MODE_LABEL_KEYS: Record<string, TranslationKey> = {
-  server: 'mode.server',
-  cloud_api: 'mode.cloudApi',
-  local: 'mode.local',
-}
-
 /**
  * 把帶 `{key}` 佔位的句子渲染成「文字 + 加粗鍵名 + 文字」。
  * 按佔位符切分，鍵名在句中的位置就由譯文決定（中英語序不同）。
@@ -163,9 +158,12 @@ export default function WelcomeGuide({ onComplete }: WelcomeGuideProps) {
   const stepId: StepId = STEP_IDS[step] ?? 'welcome'
   const [hfKey, setHfKey] = useState(DEFAULT_HANDS_FREE)
   const hfLabel = displayShortcut(hfKey).join(' + ')
-  const [workMode, setWorkMode] = useState('')
-  const [serverOk, setServerOk] = useState<boolean | null>(null)
+  const navigate = useNavigate()
+  // [自訂] 本 fork 只有本機模式，能不能用只看選取的模型下載了沒有
+  const modeStatus = useSyncExternalStore(subscribeModeStatus, getModeStatus)
+  const modelState = guideModelState(modeStatus.ready)
   const [testText, setTestText] = useState('')
+  const testInputRef = useRef<HTMLTextAreaElement>(null)
   // 熱鍵確認步驟的狀態
   const [keyConfirmed, setKeyConfirmed] = useState(false)
   /** 手指還按著的那個候選值（未提交）。空串 = 沒在按 */
@@ -197,11 +195,7 @@ export default function WelcomeGuide({ onComplete }: WelcomeGuideProps) {
       setHfKey(key)
       hfKeyRef.current = key
     })
-    const mode = getWorkMode()
-    setWorkMode(mode)
-    if (mode === 'server') {
-      healthCheck().then(() => setServerOk(true)).catch(() => setServerOk(false))
-    }
+    void refreshModeStatus()
   }, [])
 
   // 熱鍵確認步驟：錄製免持熱鍵。
@@ -335,7 +329,16 @@ export default function WelcomeGuide({ onComplete }: WelcomeGuideProps) {
     }
   }, [stepId])
 
-  const canTest = workMode === 'server' && serverOk === true
+  const canTest = modelState === 'ready'
+  // 文字會貼到目前聚焦的欄位，所以一進「試一試」就先聚焦測試框
+  useEffect(() => {
+    if (stepId === 'try' && canTest) testInputRef.current?.focus()
+  }, [stepId, canTest])
+  /** 結束嚮導並直接到「語音引擎」頁下載模型。 */
+  const goDownloadModel = () => {
+    onComplete()
+    navigate('/voice-engine')
+  }
   const totalSteps = STEP_IDS.length
   const isLast = step === totalSteps - 1
 
@@ -361,7 +364,7 @@ export default function WelcomeGuide({ onComplete }: WelcomeGuideProps) {
               {[
                 { icon: Mic, title: t('welcome.feature.handsFree.title'), desc: t('welcome.feature.handsFree.desc'), color: 'text-blue-500 bg-blue-500/10' },
                 { icon: Sparkles, title: t('welcome.feature.ai.title'), desc: t('welcome.feature.ai.desc'), color: 'text-amber-500 bg-amber-500/10' },
-                { icon: Globe, title: t('welcome.feature.deploy.title'), desc: t('welcome.feature.deploy.desc'), color: 'text-emerald-500 bg-emerald-500/10' },
+                { icon: ShieldCheck, title: t('welcome.feature.deploy.title'), desc: t('welcome.feature.deploy.desc'), color: 'text-emerald-500 bg-emerald-500/10' },
               ].map(({ icon: Icon, title, desc, color }) => (
                 <Card key={title}>
                   <CardContent className="flex items-center gap-4 p-4">
@@ -471,33 +474,30 @@ export default function WelcomeGuide({ onComplete }: WelcomeGuideProps) {
             <Card className="mb-4">
               <CardContent className="flex items-center justify-between p-4">
                 <div>
-                  <p className="text-sm font-medium">{t('welcome.currentMode')}</p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">{MODE_LABEL_KEYS[workMode] ? t(MODE_LABEL_KEYS[workMode]) : workMode}</p>
+                  <p className="text-sm font-medium">{t('local.modelTitle')}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">{modeStatus.detail}</p>
                 </div>
-                {workMode === 'server' && (
-                  <div className="flex items-center gap-1.5">
-                    {serverOk === null ? (
-                      <span className="text-xs text-muted-foreground">{t('common.checking')}</span>
-                    ) : serverOk ? (
-                      <><CheckCircle2 className="h-4 w-4 text-emerald-500" /><span className="text-xs text-emerald-600">{t('welcome.connected')}</span></>
-                    ) : (
-                      <><AlertCircle className="h-4 w-4 text-destructive" /><span className="text-xs text-destructive">{t('welcome.notConnected')}</span></>
-                    )}
-                  </div>
-                )}
-                {workMode !== 'server' && (
-                  <span className="text-xs text-muted-foreground">{t('welcome.needsSetup')}</span>
-                )}
+                <div className="flex items-center gap-1.5">
+                  {modelState === 'checking' ? (
+                    <span className="text-xs text-muted-foreground">{t('common.checking')}</span>
+                  ) : modelState === 'ready' ? (
+                    <><CheckCircle2 className="h-4 w-4 text-emerald-500" aria-hidden /><span className="text-xs text-emerald-600">{t('welcome.modelReady')}</span></>
+                  ) : (
+                    <><AlertCircle className="h-4 w-4 text-warning-strong" aria-hidden /><span className="text-xs text-warning-strong">{modeStatus.blockedReason}</span></>
+                  )}
+                </div>
               </CardContent>
             </Card>
 
             <Card>
               <CardContent className="p-4">
-                <p className="mb-2 text-sm font-medium">{canTest ? t('welcome.voiceTestReady') : t('welcome.voiceTest')}</p>
+                <p id="welcome-voice-test" className="mb-2 text-sm font-medium">{canTest ? t('welcome.voiceTestReady') : t('welcome.voiceTest')}</p>
                 {canTest && (
                   <p className="mb-2 text-xs text-muted-foreground">{t('welcome.testHint', { key: hfLabel })}</p>
                 )}
                 <textarea
+                  ref={testInputRef}
+                  aria-labelledby="welcome-voice-test"
                   value={testText}
                   onChange={(e) => setTestText(e.target.value)}
                   placeholder={canTest
@@ -507,7 +507,7 @@ export default function WelcomeGuide({ onComplete }: WelcomeGuideProps) {
                   rows={4}
                   readOnly={!canTest}
                 />
-                {!canTest && (
+                {modelState === 'missing' && (
                   <p className="mt-2 text-xs text-muted-foreground">
                     {t('welcome.testUnavailableHint', { key: hfLabel })}
                   </p>
@@ -519,6 +519,21 @@ export default function WelcomeGuide({ onComplete }: WelcomeGuideProps) {
 
       // Step 4: 完成
       case 'done':
+        // [自訂] 模型不隨 App 附帶。還沒下載就說「準備就緒」，使用者按下快速鍵只會沒反應
+        if (modelState !== 'ready') {
+          return (
+            <div className="flex flex-col items-center text-center">
+              <div className="mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-primary/10">
+                <Mic className="h-8 w-8 text-primary" aria-hidden />
+              </div>
+              <h2 className="text-xl font-bold">{t('welcome.needModelTitle')}</h2>
+              <p className="mt-3 text-sm text-muted-foreground">{t('welcome.needModelDesc')}</p>
+              <p className="mt-1.5 text-xs text-muted-foreground/70">
+                <ReadyHint template={t('welcome.needModelAfter')} keyLabel={hfLabel} />
+              </p>
+            </div>
+          )
+        }
         return (
           <div className="flex flex-col items-center text-center">
             <div className="mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500/10">
@@ -571,11 +586,23 @@ export default function WelcomeGuide({ onComplete }: WelcomeGuideProps) {
                 {t('common.skip')}
               </button>
             )}
+            {isLast && modelState !== 'ready' && (
+              <button
+                onClick={onComplete}
+                className="rounded-lg px-4 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
+              >
+                {t('welcome.later')}
+              </button>
+            )}
             <button
-              onClick={() => isLast ? onComplete() : setStep(step + 1)}
+              onClick={() => {
+                if (!isLast) setStep(step + 1)
+                else if (modelState === 'ready') onComplete()
+                else goDownloadModel()
+              }}
               className="flex items-center gap-1.5 rounded-lg bg-primary px-5 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
             >
-              {isLast ? t('welcome.start') : t('common.next')}
+              {!isLast ? t('common.next') : t(modelState === 'ready' ? 'welcome.start' : 'welcome.downloadModel')}
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
           </div>

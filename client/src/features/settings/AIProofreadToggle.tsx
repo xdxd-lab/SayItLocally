@@ -31,8 +31,8 @@ export default function AIProofreadToggle() {
 
   const validateShortcut = async (value: string) => {
     const [ptt, handsFree, presetShortcuts] = await Promise.all([
-      getSetting<string>('shortcutPTT', 'ControlRight'),
-      getSetting<string>('shortcutHandsFree', 'AltRight'),
+      getSetting<string>('shortcutPTT'),
+      getSetting<string>('shortcutHandsFree'),
       getPresetShortcuts(),
     ])
     if (pttShortcutConflictsWithAccelerator(ptt, value)) return t('aiProofread.shortcutConflictPtt')

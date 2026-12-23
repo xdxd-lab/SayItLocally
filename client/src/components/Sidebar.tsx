@@ -178,8 +178,12 @@ function ModeIndicator() {
     const { icon: StatusIcon, color, labelKey } = statusConfig[status]
     return (
       <Tooltip content={t('mode.tooltipDetail', { mode: t('mode.server'), detail: t(labelKey) })}>
-        <div className="flex items-center justify-center rounded-lg p-2">
-          <StatusIcon className={cn('h-4 w-4', color)} />
+        <div
+          role="img"
+          aria-label={t('mode.tooltipDetail', { mode: t('mode.server'), detail: t(labelKey) })}
+          className="flex items-center justify-center rounded-lg p-2"
+        >
+          <StatusIcon className={cn('h-4 w-4', color)} aria-hidden />
         </div>
       </Tooltip>
     )
@@ -196,8 +200,8 @@ function ModeIndicator() {
 
   return (
     <Tooltip content={tip}>
-      <div className="flex items-center justify-center rounded-lg p-2">
-        <Icon className={cn('h-4 w-4', notReady ? 'text-warning' : 'text-sidebar-text')} />
+      <div role="img" aria-label={tip} className="flex items-center justify-center rounded-lg p-2">
+        <Icon className={cn('h-4 w-4', notReady ? 'text-warning' : 'text-sidebar-text')} aria-hidden />
       </div>
     </Tooltip>
   )

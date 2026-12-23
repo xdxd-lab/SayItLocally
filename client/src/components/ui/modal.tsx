@@ -10,6 +10,7 @@ import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { useT } from '@/i18n/useT'
 import { useBackdropDismiss } from '@/hooks/useBackdropDismiss'
+import { isImeKey } from '@/lib/imeKey'
 import { cn } from '@/lib/utils'
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -19,16 +20,16 @@ const EXIT_MS = 140
 /**
  * 關閉時淡出。
  *
- * 難處在於彈窗是**呼叫方**解除安裝的（`{open && <Modal …/>}`），而且關閉的入口五花八門：
+ * 難處在於彈窗是**呼叫方**卸載的（`{open && <Modal …/>}`），而且關閉的入口五花八門：
  * Esc、背板、右上角 ×，還有 children 裡各自的「取消 / 確定」直接改父元件的 state。
- * 想讓每個入口都先播完動畫再解除安裝，就得改十幾處呼叫方。
+ * 想讓每個入口都先播完動畫再卸載，就得改十幾處呼叫方。
  *
- * 所以換個做法：解除安裝那一刻把整層 DOM 複製一份（真身照常被 React 移除，焦點、事件都跟著走），
- * 讓這份不可互動的複製品淡出後自己刪掉。React 解除安裝時先跑元件的 layout effect 清理、
+ * 所以換個做法：卸載那一刻把整層 DOM 複製一份（真身照常被 React 移除，焦點、事件都跟著走），
+ * 讓這份不可互動的複製品淡出後自己刪掉。React 卸載時先跑元件的 layout effect 清理、
  * 再移除宿主節點，所以清理函式裡拿到的 DOM 還是完整的。
  *
  * 複製品掛上去之前等一個 microtask：開發模式的 StrictMode 會在掛載後立刻模擬一次
- * 解除安裝再掛載，那次不是真關閉；等到 microtask 時元件已經重新掛上了，就不留複製品。
+ * 卸載再掛載，那次不是真關閉；等到 microtask 時元件已經重新掛上了，就不留複製品。
  */
 function useExitGhost(rootRef: RefObject<HTMLDivElement>) {
   const mountedRef = useRef(false)
@@ -128,6 +129,9 @@ export function Modal({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // [自訂] 組字中的 Esc 交給輸入法；下拉清單開著時先讓它自己收合
+      if (event.key === 'Escape' && isImeKey(event)) return
+      if (event.key === 'Escape' && (event.target as Element | null)?.closest?.('[data-select-open]')) return
       if (event.key === 'Escape') {
         event.stopPropagation()
         requestClose()

@@ -1,6 +1,6 @@
 # SayItLocally 代理指南
 
-[crosswk/SayIt](https://github.com/crosswk/SayIt) 的個人 fork，只在本機辨識，macOS 自用。擁有者的完整決定見 [handoff/README.md](handoff/README.md) 第 2 節，隱私風險與進度見 [security/](security/README.md)。README 與 CONTRIBUTING 保留了上游的安裝、開發與貢獻說明，與本檔衝突時以本檔為準。
+[crosswk/SayIt](https://github.com/crosswk/SayIt) 的個人 fork，只在本機辨識，macOS 自用。擁有者的完整決定見 [handoff/README.md](handoff/README.md) 第 2 節，隱私風險與進度見 [security/](security/README.md)。建置與開發說明見 [README](README.md) 與 [CONTRIBUTING](CONTRIBUTING.md)，與本檔衝突時以本檔為準。
 
 ## 須先取得擁有者同意
 
@@ -45,7 +45,7 @@
 
 ```sh
 (cd client/src-tauri && cargo test --offline --locked -- --skip keyboard::macos::tests::last_input_age_is_reported)
-(cd client && ./node_modules/.bin/tsc --noEmit && npm run i18n:check && ./node_modules/.bin/vitest run)
+(cd client && ./node_modules/.bin/tsc --noEmit && npm run i18n:check && npm run lint && ./node_modules/.bin/vitest run)
 ```
 
 - 略過的 Rust 測試在本機會停住。
@@ -53,5 +53,5 @@
 - 不用 `npx --no-install`。缺少套件時，它可能改用別處的 TypeScript 並回報成功。
 - Vitest 有 17 項既有失敗，因此指令結束碼為 1。失敗名稱須與 `handoff/vitest-known-failures-17.txt` 完全相同，不得增加。
 - 簡體掃描的指令與白名單規則見 [tools/zh-scan/README.md](tools/zh-scan/README.md)。新檔先加入 Git 索引才會被掃描，圖片變更須人工檢視並更新 `images.tsv`。
-- 雲端驗證手動觸發 `cloud-smoke.yml`，選 `runner=macos-15-intel`。`Build the frontend` 失敗會讓工作變紅，`Frontend checks` 失敗不會，要看該步驟的日誌。
+- 雲端驗證手動觸發 `cloud-smoke.yml`，使用預設的 `runner=macos-15-intel`。`Build the frontend` 失敗會讓工作變紅，`Frontend checks` 失敗不會，要看該步驟的日誌。
 - 雲端結果不能代替 Apple Silicon 上的 `.app`、Metal 與實際連線驗證。未實機驗證的項目照實註明。

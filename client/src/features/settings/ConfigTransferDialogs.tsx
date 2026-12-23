@@ -7,7 +7,7 @@
 // 3. 層級靠字號、顏色和留白拉開；顏色只用主題 token，不用裸色階。
 // 4. 入場動畫複用 index.css 的 animate-fade-in-scale。
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   AlertTriangle,
   Archive,
@@ -15,7 +15,6 @@ import {
   Check,
   Download,
   FileJson,
-  KeyRound,
   Loader2,
   SlidersHorizontal,
   Sparkles,
@@ -29,6 +28,7 @@ import { BUILTIN_PRESETS, type PromptPreset } from '@/services/store'
 import { BUILTIN_REPLACEMENTS, type TextReplacementRule } from '@/services/textReplacement'
 import { useT } from '@/i18n/useT'
 import { useBackdropDismiss } from '@/hooks/useBackdropDismiss'
+import { useDialogKeyboard } from '@/hooks/useDialogKeyboard'
 import { promptPresetDisplayName } from '@/i18n/displayNames'
 
 /** 頭部圖示底託，彈窗的視覺錨點。 */
@@ -63,13 +63,8 @@ function DialogShell({
   width?: string
 }) {
   const t = useT()
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  const panelRef = useRef<HTMLDivElement>(null)
+  useDialogKeyboard(panelRef, onClose)
 
   const backdropDismiss = useBackdropDismiss(onClose)
 
@@ -79,10 +74,12 @@ function DialogShell({
       {...backdropDismiss}
     >
       <div
+        ref={panelRef}
         role="dialog"
+        tabIndex={-1}
         aria-modal="true"
         aria-label={title}
-        className={`animate-fade-in-scale relative flex ${width} max-h-[82vh] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl`}
+        className={`animate-fade-in-scale relative flex ${width} max-h-[82vh] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl focus:outline-none`}
         onClick={(event) => event.stopPropagation()}
       >
         <header className="shrink-0 px-6 pb-4 pt-5">
@@ -263,14 +260,6 @@ function WarningNote({ children }: { children: ReactNode }) {
   )
 }
 
-function Badge({ children }: { children: ReactNode }) {
-  return (
-    <span className="shrink-0 rounded-md bg-warning/10 px-1.5 py-0.5 text-[11px] font-medium text-warning">
-      {children}
-    </span>
-  )
-}
-
 type ExportMode = 'full' | 'selected'
 
 function sectionLabel(kind: string, t: ReturnType<typeof useT>): string {
@@ -422,7 +411,6 @@ export function ConfigExportDialog({
               title={t('configTransfer.appSettings')}
               meta={t('configTransfer.appSettingsMeta')}
             />
-            <InfoRow icon={<KeyRound className="h-4 w-4" />} title={t('configTransfer.aiProviders')} badge={<Badge>{t('configTransfer.containsKeys')}</Badge>} />
             <InfoRow
               icon={<Tags className="h-4 w-4" />}
               title={t('configTransfer.hotwordGroups')}
