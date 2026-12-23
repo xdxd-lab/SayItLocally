@@ -30,14 +30,14 @@
 - 預設分支為 `hardening/local-only`，App 版本 0.1.0。曾發布 `v0.2.6-local.1`，只含原始碼。
 - 早期的 0.2.5 建置過一次但沒有開啟，之後的版本沒有建置過。**所有 App 行為都未經實機驗證。**
 - 擁有者於 2026-12-24 表示暫不安裝 LuLu，首次建置與實機驗證繼續等待。
-- 相依套件警示（L-103）：11 筆中已更新 10 筆，合併後待 GitHub 重新掃描。剩下的 #45（`glib`）受上游約束，僅影響 Linux。見 [SC-79](../security/scan-log.md#sc-79-相依套件安全更新l-103)。
+- 相依套件警示（L-103）：`react-router` 已更新至 7.18.8，對應 #86、#87、#88；`minimatch` 已更新至 11.0.15，對應 #89。合併後待 GitHub 重新掃描。剩下的 #45（`glib`）受上游約束，僅影響 Linux。#90（`semver`，僅開發依賴）由 GitHub 自動略過，未更新。見 [SC-79](../security/scan-log.md#sc-79-相依套件安全更新l-103)、[SC-83](../security/scan-log.md#sc-83-react-router-再更新l-103) 與 [SC-84](../security/scan-log.md#sc-84-minimatch-再更新l-103)。
 - 測試基準：Rust 640 通過、0 失敗、9 忽略，另排除 1 項。Vitest 757 項，740 通過，17 項既有失敗見 [清單](vitest-known-failures-17.txt)，改名時需附對照。
 
 ## 4. 未完成事項
 
 可先處理：
 
-1. `npm run lint` 無法執行，因為 ESLint 10 不讀 `.eslintrc.cjs`，須改為新格式設定。
+1. `npm run lint` 已改用 `client/eslint.config.js`，可以執行，但目前有 37 筆，其中 12 筆錯誤會讓指令失敗：`no-useless-assignment` 8、`no-empty` 2、`no-useless-escape` 1、`prefer-const` 1。另有 25 筆警告：`no-unused-vars` 21、`no-explicit-any` 4。產品程式尚未修正。
 2. 在雲端執行 `cloud-smoke.yml`，確認相依更新後的安裝與打包，以及已接入的簡體掃描（L-109）。
 3. L-106 的正體用詞誤改仍待處理，全漢字日文也會被轉換。
 4. L-104 的一般 CDN 相容性，須在允許連網下載模型時核對實際轉址主機。
