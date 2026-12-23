@@ -168,7 +168,7 @@
   "welcome.modelReady": "Downloaded",
   "welcome.voiceTestReady": "Try dictating",
   "welcome.voiceTest": "Voice test",
-  "welcome.testHint": "Press {key} to start talking, press again to insert the text",
+  "welcome.testHint": "Click the text box first, then press {key} to start talking. Press it again to insert the text.",
   "welcome.testPlaceholder": "Press {key} to start talking, press again to insert the text here…",
   "welcome.testUnavailable": "You can test here once a recognition model is downloaded.",
   "welcome.testUnavailableHint": "After this guide, download a model under Voice engine. Then you can press {key} in any app.",

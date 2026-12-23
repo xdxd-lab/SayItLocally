@@ -163,6 +163,7 @@ export default function WelcomeGuide({ onComplete }: WelcomeGuideProps) {
   const modeStatus = useSyncExternalStore(subscribeModeStatus, getModeStatus)
   const modelState = guideModelState(modeStatus.ready)
   const [testText, setTestText] = useState('')
+  const testInputRef = useRef<HTMLTextAreaElement>(null)
   // 熱鍵確認步驟的狀態
   const [keyConfirmed, setKeyConfirmed] = useState(false)
   /** 手指還按著的那個候選值（未提交）。空串 = 沒在按 */
@@ -329,6 +330,10 @@ export default function WelcomeGuide({ onComplete }: WelcomeGuideProps) {
   }, [stepId])
 
   const canTest = modelState === 'ready'
+  // 文字會貼到目前聚焦的欄位，所以一進「試一試」就先聚焦測試框
+  useEffect(() => {
+    if (stepId === 'try' && canTest) testInputRef.current?.focus()
+  }, [stepId, canTest])
   /** 結束嚮導並直接到「語音引擎」頁下載模型。 */
   const goDownloadModel = () => {
     onComplete()
@@ -491,6 +496,7 @@ export default function WelcomeGuide({ onComplete }: WelcomeGuideProps) {
                   <p className="mb-2 text-xs text-muted-foreground">{t('welcome.testHint', { key: hfLabel })}</p>
                 )}
                 <textarea
+                  ref={testInputRef}
                   aria-labelledby="welcome-voice-test"
                   value={testText}
                   onChange={(e) => setTestText(e.target.value)}

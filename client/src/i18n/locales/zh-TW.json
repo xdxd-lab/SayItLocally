@@ -168,7 +168,7 @@
   "welcome.modelReady": "已下載",
   "welcome.voiceTestReady": "語音輸入測試",
   "welcome.voiceTest": "語音測試",
-  "welcome.testHint": "按一下 {key} 開始說話，再按一下自動插入文字",
+  "welcome.testHint": "先點一下輸入框，再按一下 {key} 開始說話，說完再按一下就會插入文字",
   "welcome.testPlaceholder": "按 {key} 開始說話，再按一次即可把文字插入這裡…",
   "welcome.testUnavailable": "下載語音辨識模型後，就能在這裡測試。",
   "welcome.testUnavailableHint": "完成導覽後，到「語音引擎」下載模型，就能在任何 App 中按 {key} 使用。",
