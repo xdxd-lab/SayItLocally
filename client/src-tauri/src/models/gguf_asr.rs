@@ -848,25 +848,53 @@ pub fn transcribe(
     if !needs_punctuation_retry(&text) || !loaded_model_retries_punctuation(model_id) {
         return Ok(text);
     }
-    Ok(restore_punctuation(text, || {
-        run(&samples[super::local_vad::tight_speech_range(samples, sample_rate)])
-    }))
+    // 沒有靜音可收時，重跑的是同一段音訊，不會有不同結果
+    let Some(range) = super::local_vad::tighten_silence(samples, sample_rate) else {
+        return Ok(text);
+    };
+    Ok(restore_punctuation(text, || run(&samples[range])))
 }
 
-/// 少於這麼多個字時沒有標點很正常，不重試。
-const PUNCT_RETRY_MIN_CHARS: usize = 12;
+/// 少於這麼多個字（英文等算單字）時沒有標點很正常，不重試。
+const PUNCT_RETRY_MIN_UNITS: usize = 12;
 
-/// 只留文字本身：去掉標點和空格、統一小寫，用來比較兩次辨識的內容。
-fn spoken_chars(text: &str) -> Vec<char> {
-    text.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+/// [自訂] 口述的長度：漢字、假名每字算 1，英文等用空格分詞的文字每個單字算 1。
+fn spoken_units(text: &str) -> usize {
+    let mut units = 0;
+    let mut in_word = false;
+    for c in text.chars() {
+        if is_unspaced_script(c) {
+            units += usize::from(c.is_alphanumeric());
+            in_word = false;
+        } else if c.is_whitespace() {
+            in_word = false;
+        } else if c.is_alphanumeric() && !in_word {
+            units += 1;
+            in_word = true;
+        }
+    }
+    units
+}
+
+/// [自訂] 第 `i` 個字元是不是標點。「3.5」「2:30」「1,000」「Node.js」裡的符號屬於數字或名稱，不算。
+fn is_punctuation_at(chars: &[char], i: usize) -> bool {
+    let between = |part: fn(&char) -> bool| {
+        i > 0 && part(&chars[i - 1]) && chars.get(i + 1).is_some_and(part)
+    };
+    match chars[i] {
+        '.' => !between(char::is_ascii_alphanumeric),
+        ',' | ':' | '：' => !between(char::is_ascii_digit),
+        c => "，。！？、；!?;".contains(c),
+    }
 }
 
 fn has_punctuation(text: &str) -> bool {
-    text.chars().any(|c| "，。！？、；：,.!?;:".contains(c))
+    let chars: Vec<char> = text.chars().collect();
+    (0..chars.len()).any(|i| is_punctuation_at(&chars, i))
 }
 
 fn needs_punctuation_retry(text: &str) -> bool {
-    !has_punctuation(text) && spoken_chars(text).len() >= PUNCT_RETRY_MIN_CHARS
+    !has_punctuation(text) && spoken_units(text) >= PUNCT_RETRY_MIN_UNITS
 }
 
 fn loaded_model_retries_punctuation(model_id: &str) -> bool {
@@ -876,51 +904,120 @@ fn loaded_model_retries_punctuation(model_id: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// 重試的結果能不能用：有標點，而且說的還是同一段話。
-///
-/// 必須比對內容：收緊靜音後標點會回來，但模型偶爾給出第一個句號就結束，後半段整個丟掉。
-/// 丟字比沒有標點嚴重得多。
-fn accept_punctuated(original: &str, retry: &str) -> bool {
-    if !has_punctuation(retry) {
-        return false;
-    }
-    let (a, b) = (spoken_chars(original), spoken_chars(retry));
-    if b.len() * 10 < a.len() * 9 {
-        return false;
-    }
-    // 編輯距離不超過原文字數的五分之一
-    let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, x) in a.iter().enumerate() {
-        let mut diagonal = row[0];
-        row[0] = i + 1;
-        for (j, y) in b.iter().enumerate() {
-            let replaced = diagonal + usize::from(x != y);
-            diagonal = row[j + 1];
-            row[j + 1] = replaced.min(row[j] + 1).min(diagonal + 1);
-        }
-    }
-    row[b.len()] * 5 <= a.len()
+/// [自訂] 標點和空白以外的字元，附上它在 `chars` 裡的位置。
+fn spoken_chars(chars: &[char]) -> Vec<(usize, char)> {
+    (0..chars.len())
+        .filter(|&i| !chars[i].is_whitespace() && !is_punctuation_at(chars, i))
+        .map(|i| (i, chars[i]))
+        .collect()
 }
 
-/// 辨識結果一個標點都沒有時，收緊首尾靜音再辨識一次，內容相符才採用。
+/// [自訂] 把重試結果的標點併回原文，不能用時傳回 `None`。原文的字一個都不改。
+///
+/// 不採用重試的文字：收緊靜音後標點會回來，但模型偶爾會漏字，漏掉「不」或句尾幾個字，
+/// 意思就相反了，而漏幾個字從整體相似度看不出來。所以用編輯距離逐字對齊，只搬標點。
+fn merge_punctuation(original: &str, retry: &str) -> Option<String> {
+    let original: Vec<char> = original.chars().collect();
+    let retry: Vec<char> = retry.chars().collect();
+    let (a, b) = (spoken_chars(&original), spoken_chars(&retry));
+    let differs = |i: usize, j: usize| {
+        usize::from(!a[i].1.to_lowercase().eq(b[j].1.to_lowercase()))
+    };
+
+    // cost[i][j]：原文前 i 個字與重試前 j 個字的編輯距離。一塊音訊最長 30 秒，表不會大
+    let mut cost = vec![vec![0usize; b.len() + 1]; a.len() + 1];
+    for i in 0..=a.len() {
+        for j in 0..=b.len() {
+            cost[i][j] = match (i, j) {
+                (0, _) => j,
+                (_, 0) => i,
+                _ => (cost[i - 1][j - 1] + differs(i - 1, j - 1))
+                    .min(cost[i - 1][j] + 1)
+                    .min(cost[i][j - 1] + 1),
+            };
+        }
+    }
+    // 差異超過原文字數的五分之一就不是同一段話，標點也不可信
+    if cost[a.len()][b.len()] * 5 > a.len() {
+        return None;
+    }
+
+    // 往回走一遍，記下重試的每個字對到原文第幾個字；多出來的字算在前一個對到的字上
+    let mut aligned: Vec<Option<usize>> = vec![None; b.len()];
+    let (mut i, mut j) = (a.len(), b.len());
+    while i > 0 && j > 0 {
+        if cost[i][j] == cost[i - 1][j - 1] + differs(i - 1, j - 1) {
+            aligned[j - 1] = Some(i - 1);
+            i -= 1;
+            j -= 1;
+        } else if cost[i][j] == cost[i - 1][j] + 1 {
+            i -= 1;
+        } else {
+            j -= 1;
+        }
+    }
+
+    // marks[i]：接在原文第 i 個字後面的標點
+    let mut marks = vec![String::new(); a.len()];
+    let mut target = None;
+    for (j, &(start, _)) in b.iter().enumerate() {
+        target = aligned[j].or(target);
+        let end = b.get(j + 1).map_or(retry.len(), |next| next.0);
+        let found: String =
+            (start + 1..end).filter(|&k| is_punctuation_at(&retry, k)).map(|k| retry[k]).collect();
+        let Some(target) = target.filter(|_| !found.is_empty()) else { continue };
+        // 重試以標點收尾，原文後面卻還有字：重試提早結束，這個句號的位置是錯的
+        if j + 1 == b.len() && target + 1 < a.len() {
+            return None;
+        }
+        // 對到單字中間就不放，免得把單字或數字拆開
+        let at = a[target].0;
+        let in_word = |c: &char| !c.is_whitespace() && !is_unspaced_script(*c);
+        if in_word(&original[at]) && original.get(at + 1).is_some_and(in_word) {
+            continue;
+        }
+        marks[target] = found;
+    }
+    if marks.iter().all(String::is_empty) {
+        return None;
+    }
+
+    let mut out = String::new();
+    let mut next = 0;
+    for (&(at, _), mark) in a.iter().zip(&marks) {
+        out.extend(&original[next..=at]);
+        out.push_str(mark);
+        next = at + 1;
+        // 全形標點本身就有間距，後面不留空格
+        if mark.chars().last().is_some_and(is_unspaced_script) {
+            while original.get(next).is_some_and(|c| c.is_whitespace()) {
+                next += 1;
+            }
+        }
+    }
+    out.extend(&original[next..]);
+    Some(out)
+}
+
+/// 辨識結果一個標點都沒有時，收緊首尾靜音再辨識一次，內容相符就把標點併回原文。
 ///
 /// Fun-ASR Nano 的標點不是全有就是全無，而且對首尾靜音很敏感（上游以真實錄音比對所得）。
-/// 原本的結果是底，重試只用來補標點，失敗或內容不符都保留原結果。這裡處理的是原始辨識文字，
+/// 失敗或內容不符都保留原結果（見 `merge_punctuation`）。這裡處理的是原始辨識文字，
 /// 轉成台灣正體仍由呼叫端負責（見 `local_asr::assemble_transcript`）。
 fn restore_punctuation(text: String, retry: impl FnOnce() -> Result<String, String>) -> String {
     let started = Instant::now();
     match retry() {
         Ok(candidate) => {
-            let adopted = accept_punctuated(&text, &candidate);
+            let merged = merge_punctuation(&text, &candidate);
             // 只記字數，不記文字
             log::info!(
                 "[punct-retry] adopted={} chars={} retry_chars={} elapsed={}ms",
-                adopted,
-                spoken_chars(&text).len(),
-                spoken_chars(&candidate).len(),
+                merged.is_some(),
+                text.chars().count(),
+                candidate.chars().count(),
                 started.elapsed().as_millis()
             );
-            if adopted { candidate } else { text }
+            merged.unwrap_or(text)
         }
         Err(e) => {
             log::warn!("[punct-retry] failed, keeping the first result: {}", e);
@@ -1075,15 +1172,18 @@ mod tests {
     fn punctuation_retry_is_adopted_only_for_the_same_words() {
         let plain = "目前的更新日誌上面還是有英文我看之前的都是沒有英文的";
         let punctuated = "目前的更新日誌上面還是有英文，我看之前的都是沒有英文的。";
-        assert!(accept_punctuated(plain, punctuated));
-        // 個別字認得不同可以接受
-        assert!(accept_punctuated(plain, "目前的更新日誌上還是有英文，我看之前都是沒有英文的。"));
+        assert_eq!(merge_punctuation(plain, punctuated).as_deref(), Some(punctuated));
+        // 個別字認得不同可以接受，字以原文為準
+        assert_eq!(
+            merge_punctuation(plain, "目前的更新日誌上還是有英文，我看之前都是沒有英文的。").as_deref(),
+            Some(punctuated)
+        );
         // 給出第一個句號就結束、後半段丟了：不能用
-        assert!(!accept_punctuated(plain, "目前的更新日誌上面還是有英文。"));
+        assert_eq!(merge_punctuation(plain, "目前的更新日誌上面還是有英文。"), None);
         // 仍然沒有標點，或者內容完全變了
-        assert!(!accept_punctuated(plain, plain));
-        assert!(!accept_punctuated(plain, "今天下午三點在會議室開會，請大家帶上電腦和上週的那份報表。"));
-        assert!(!accept_punctuated(plain, ""));
+        assert_eq!(merge_punctuation(plain, plain), None);
+        assert_eq!(merge_punctuation(plain, "今天下午三點在會議室開會，請大家帶上電腦和上週的那份報表。"), None);
+        assert_eq!(merge_punctuation(plain, ""), None);
 
         let restore = |result: Result<&str, &str>| {
             restore_punctuation(plain.into(), || result.map(String::from).map_err(String::from))
@@ -1091,6 +1191,76 @@ mod tests {
         assert_eq!(restore(Ok(punctuated)), punctuated);
         assert_eq!(restore(Ok("目前的更新日誌上面還是有英文。")), plain);
         assert_eq!(restore(Err("Inference failed")), plain, "重試失敗不能丟掉原結果");
+    }
+
+    fn restore(original: &str, retry: &str) -> String {
+        restore_punctuation(original.into(), || Ok(retry.into()))
+    }
+
+    #[test]
+    fn punctuation_retry_never_drops_words() {
+        // 句尾 4 個字不見了，總字數只少 8%：照樣要保留完整原文
+        let original = "請把今天下午開會整理好的報價單和合約草稿放到共用資料夾裡面等主管看過再決定何時寄給客戶們先不要寄";
+        let body = original.strip_suffix("先不要寄").unwrap();
+        assert!(original.chars().count() >= 45);
+        assert_eq!(restore(original, &format!("{body}。")), original);
+        // 句中掉了「不」：標點可以用，字以原文為準
+        assert_eq!(
+            restore("合約的內容我們討論過了我不同意簽署請你轉告對方", "合約的內容我們討論過了，我同意簽署，請你轉告對方。"),
+            "合約的內容我們討論過了，我不同意簽署，請你轉告對方。"
+        );
+        // 多出來的字也不帶進來
+        assert_eq!(
+            restore("合約的內容我們討論過了請你轉告對方", "合約的內容我們都討論過了，請你轉告對方吧。"),
+            "合約的內容我們討論過了，請你轉告對方。"
+        );
+    }
+
+    #[test]
+    fn restored_punctuation_fits_the_original_spacing() {
+        // 英文保留原本的空格與大小寫，標點不插進單字中間
+        assert_eq!(
+            restore("open the settings and then click save", "Open the settings, and then click Save."),
+            "open the settings, and then click save."
+        );
+        assert_eq!(
+            restore("please finish the setup before lunch", "Please finish the set, up before lunch."),
+            "please finish the setup before lunch."
+        );
+        // 全形標點後面不留空格；符號跟著前面的數字
+        assert_eq!(restore("請先開啟 SayIt 然後開始說話", "請先開啟 SayIt，然後開始說話。"), "請先開啟 SayIt，然後開始說話。");
+        assert_eq!(restore("這個月成長了50%下個月再看看", "這個月成長了50%，下個月再看看。"), "這個月成長了50%，下個月再看看。");
+    }
+
+    #[test]
+    fn punctuation_retry_counts_words_not_letters() {
+        assert!(!needs_punctuation_retry("open the settings"));
+        assert!(!needs_punctuation_retry("internationalization"));
+        assert!(!needs_punctuation_retry("請開啟 Visual Studio Code"));
+        assert!(needs_punctuation_retry("please open the settings and then click save before you close the window"));
+        assert!(needs_punctuation_retry("請開啟 Visual Studio Code 然後把字體放大"));
+    }
+
+    #[test]
+    fn symbols_inside_numbers_and_names_are_not_punctuation() {
+        for text in [
+            "這個版本比上一版快了大約3.5倍左右",
+            "我們明天下午2:30在會議室見面討論",
+            "我們明天下午2：30在會議室見面討論",
+            "這批貨的總價是1,000元請先付款",
+            "這個專案要用Node.js重新寫一次",
+        ] {
+            assert!(needs_punctuation_retry(text), "{text}");
+            // 重試只給出同一個符號，不算補回標點
+            assert!(!has_punctuation(text), "{text}");
+        }
+        for text in ["一共是3.", "Yes, 2 of them", "用Chrome，VS Code也可以", "先開App,然後說話"] {
+            assert!(has_punctuation(text), "{text}");
+        }
+        assert_eq!(
+            restore("這個版本比上一版快了大約3.5倍左右", "這個版本比上一版快了，大約3.5倍左右。"),
+            "這個版本比上一版快了，大約3.5倍左右。"
+        );
     }
 
     #[test]

@@ -355,9 +355,7 @@ fn is_non_text_control(role: &str) -> bool {
             | "AXMenu"
             | "AXMenuButton"
             | "AXPopUpButton"
-            | "AXToolbar"
             | "AXScrollBar"
-            | "AXImage"
             | "AXLink"
             | "AXCheckBox"
             | "AXRadioButton"
@@ -368,11 +366,20 @@ fn is_non_text_control(role: &str) -> bool {
 }
 
 /// 多半不是輸入區域、但在常用程式裡可能是的 AX 角色，只在白名單之後使用：
-/// 終端機、Excel 的輸入區可能就報成表格或儲存格。
+/// 終端機、Excel 的輸入區可能就報成表格或儲存格，網頁畫布（自繪編輯器、遠端桌面）
+/// 可能報成圖片，工具列則是可能裝著輸入框的容器。
 fn is_definitely_not_editable(role: &str) -> bool {
     matches!(
         role,
-        "AXTabGroup" | "AXList" | "AXTable" | "AXOutline" | "AXRow" | "AXCell" | "AXBrowser"
+        "AXTabGroup"
+            | "AXToolbar"
+            | "AXImage"
+            | "AXList"
+            | "AXTable"
+            | "AXOutline"
+            | "AXRow"
+            | "AXCell"
+            | "AXBrowser"
     )
 }
 
@@ -481,6 +488,15 @@ mod tests {
         assert_eq!(editability_gate(&ctx("com.microsoft.Excel", "AXCell")), EditableGate::ProcessAllowlist);
         assert_eq!(editability_gate(&ctx("com.googlecode.iterm2", "AXList")), EditableGate::ProcessAllowlist);
         assert_eq!(editability_gate(&ctx("com.google.Chrome", "AXTabGroup")), EditableGate::ProcessAllowlist);
+    }
+
+    /// 網頁畫布可能報成圖片，自繪編輯器與遠端桌面的輸入區就在裡面；工具列是容器。
+    #[test]
+    fn images_and_toolbars_only_block_unknown_apps() {
+        for role in ["AXImage", "AXToolbar"] {
+            assert_eq!(editability_gate(&ctx("com.google.Chrome", role)), EditableGate::ProcessAllowlist, "{role}");
+            assert_eq!(editability_gate(&ctx("com.example.player", role)), EditableGate::NoSignal, "{role}");
+        }
     }
 
     #[test]

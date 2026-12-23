@@ -21,9 +21,12 @@ const MIN_SILENCE_MS: usize = 450;
 /// 起止各留約 450ms，避免切掉子音、輕聲開頭和句尾。
 const SPEECH_PAD_MS: usize = 450;
 
-/// 只用來收緊首尾靜音的停頓與留白（見 `tight_speech_range`）。
+/// 只用來收緊首尾靜音的停頓與留白（見 `tighten_silence`）。
 const TIGHT_MIN_SILENCE_MS: usize = 250;
 const TIGHT_SPEECH_PAD_MS: usize = 100;
+/// 首尾合計裁掉不到這麼多就當作沒有靜音可收。第一輪留白 450ms、收緊後留 100ms，
+/// 每側正常可裁約 350ms，與錄音長短無關，所以用絕對值而不用百分比。
+const TIGHT_MIN_TRIM_MS: usize = 200;
 
 /// 返回每一段人聲（已含首尾留白），按時間排序、互不重疊。
 ///
@@ -47,9 +50,16 @@ pub fn detect_speech_segments(
     Ok(ranges)
 }
 
+/// [自訂] 收緊首尾靜音後的範圍。幾乎沒有靜音可收時傳回 `None`，呼叫端不必重跑辨識。
+pub fn tighten_silence(samples: &[f32], sample_rate: usize) -> Option<Range<usize>> {
+    let range = tight_speech_range(samples, sample_rate);
+    let trimmed = samples.len() - range.len();
+    (trimmed >= sample_rate * TIGHT_MIN_TRIM_MS / 1000).then_some(range)
+}
+
 /// 人聲的範圍，首尾只留約 0.1 秒。VAD 失敗或沒找到人聲時傳回整段。
 /// 不用來判斷有沒有人聲，所以沒有上面「空列表 = 跳過 ASR」的含義。
-pub fn tight_speech_range(samples: &[f32], sample_rate: usize) -> Range<usize> {
+fn tight_speech_range(samples: &[f32], sample_rate: usize) -> Range<usize> {
     match run_vad(samples, sample_rate, TIGHT_MIN_SILENCE_MS, TIGHT_SPEECH_PAD_MS) {
         Ok(segments) => match (segments.first(), segments.last()) {
             (Some(first), Some(last)) => first.start..last.end,
@@ -256,6 +266,20 @@ mod tests {
         // 沒有人聲時傳回整段，不能變成空音訊
         assert_eq!(tight_speech_range(&vec![0.0; SR], SR), 0..SR);
         assert_eq!(tight_speech_range(&[], SR), 0..0);
+    }
+
+    #[test]
+    fn tighten_silence_skips_audio_without_silence_to_remove() {
+        let speech = read_test_speech();
+        let tight = speech[tight_speech_range(&speech, SR)].to_vec();
+        assert_eq!(tighten_silence(&tight, SR), None, "已經沒有靜音可收");
+        assert_eq!(tighten_silence(&vec![0.0; SR], SR), None, "沒有人聲");
+        assert_eq!(tighten_silence(&[], SR), None);
+        // 只有一側留著第一輪 VAD 的 450ms 留白，仍然值得重試
+        let mut padded = vec![0.0f32; SR * 450 / 1000];
+        padded.extend_from_slice(&tight);
+        let range = tighten_silence(&padded, SR).expect("開頭的靜音應收緊");
+        assert!(range.start > 0 && range.end <= padded.len());
     }
 
     #[test]
