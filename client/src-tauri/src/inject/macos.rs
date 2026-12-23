@@ -343,8 +343,9 @@ pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
 
 // ─── 「這裡能不能打字」的 mac 判據 ───
 
-/// 明確不是輸入區域的 AX 角色（按鈕、選單、列表……）。
-fn is_definitely_not_editable(role: &str) -> bool {
+/// [自訂] L-80：依定義就不能輸入文字的 AX 角色（按鈕、選單、連結……），命中即拒絕，
+/// 排在 Bundle ID 白名單之前。
+fn is_non_text_control(role: &str) -> bool {
     matches!(
         role,
         "AXButton"
@@ -354,7 +355,6 @@ fn is_definitely_not_editable(role: &str) -> bool {
             | "AXMenu"
             | "AXMenuButton"
             | "AXPopUpButton"
-            | "AXTabGroup"
             | "AXToolbar"
             | "AXScrollBar"
             | "AXImage"
@@ -363,13 +363,16 @@ fn is_definitely_not_editable(role: &str) -> bool {
             | "AXRadioButton"
             | "AXSlider"
             | "AXDisclosureTriangle"
-            | "AXList"
-            | "AXTable"
-            | "AXOutline"
-            | "AXRow"
-            | "AXCell"
-            | "AXBrowser"
             | "AXDockItem"
+    )
+}
+
+/// 多半不是輸入區域、但在常用程式裡可能是的 AX 角色，只在白名單之後使用：
+/// 終端機、Excel 的輸入區可能就報成表格或儲存格。
+fn is_definitely_not_editable(role: &str) -> bool {
+    matches!(
+        role,
+        "AXTabGroup" | "AXList" | "AXTable" | "AXOutline" | "AXRow" | "AXCell" | "AXBrowser"
     )
 }
 
@@ -413,6 +416,10 @@ pub fn editability_gate(ctx: &crate::context::AppContext) -> super::EditableGate
     }
     if ctx.has_caret && ctx.is_enabled {
         return EditableGate::Caret;
+    }
+    // [自訂] L-80：常用程式裡焦點停在按鈕上時，⌘V 不會輸入文字，前端卻會報成功並還原剪貼簿。
+    if is_non_text_control(role) {
+        return EditableGate::UiaNonTextControl;
     }
     if is_allowlisted(&bundle, &process) {
         return EditableGate::ProcessAllowlist;
@@ -462,9 +469,24 @@ mod tests {
         assert_eq!(editability_gate(&ctx("com.googlecode.iterm2", "")), EditableGate::ProcessAllowlist);
     }
 
+    /// 常用程式裡焦點在按鈕上也要拒絕；清單、儲存格在常用程式裡照常放行
+    /// （終端機、Excel 的輸入區可能就報成這些）。
+    #[test]
+    fn buttons_beat_the_allowlist_but_lists_do_not() {
+        for (bundle, role) in [("com.google.Chrome", "AXButton"), ("com.microsoft.VSCode", "AXMenuItem"), ("com.apple.Safari", "AXLink")] {
+            let gate = editability_gate(&ctx(bundle, role));
+            assert_eq!(gate, EditableGate::UiaNonTextControl, "{bundle} {role}");
+            assert!(!gate.is_editable(), "{bundle} {role}");
+        }
+        assert_eq!(editability_gate(&ctx("com.microsoft.Excel", "AXCell")), EditableGate::ProcessAllowlist);
+        assert_eq!(editability_gate(&ctx("com.googlecode.iterm2", "AXList")), EditableGate::ProcessAllowlist);
+        assert_eq!(editability_gate(&ctx("com.google.Chrome", "AXTabGroup")), EditableGate::ProcessAllowlist);
+    }
+
     #[test]
     fn buttons_in_unknown_apps_are_rejected_but_missing_ax_is_optimistic() {
-        assert_eq!(editability_gate(&ctx("com.example.player", "AXButton")), EditableGate::NoSignal);
+        assert_eq!(editability_gate(&ctx("com.example.player", "AXButton")), EditableGate::UiaNonTextControl);
+        assert_eq!(editability_gate(&ctx("com.example.player", "AXTable")), EditableGate::NoSignal);
         assert_eq!(editability_gate(&ctx("com.example.player", "")), EditableGate::AxOptimistic);
         assert_eq!(editability_gate(&ctx("com.example.player", "AXGroup")), EditableGate::AxOptimistic);
     }
