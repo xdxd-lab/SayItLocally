@@ -473,6 +473,36 @@ describe('RecorderOrchestrator AI 未完成的提示', () => {
   })
 })
 
+describe('RecorderOrchestrator 遲到結果的 AI 提示', () => {
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  async function finishLate(aiStatus: string) {
+    await startedOrchestrator()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+    vi.stubGlobal('window', globalThis)
+    await recordAndRelease(2)
+    await vi.advanceTimersByTimeAsync(16_100)
+    expect(orch.getState()).toBe('idle')
+    vi.mocked(bridge.hideOverlay).mockClear()
+    provider.callbacks!.onFinal(finalResult('遲到了', { aiStatus }))
+    await vi.advanceTimersByTimeAsync(100)
+    await flush(60)
+    expect(bridge.pasteText).toHaveBeenCalledTimes(1)
+  }
+
+  it('AI 失敗：提示直接接手懸浮窗，不送收起', async () => {
+    await finishLate('failed')
+    expect(lastPresented()).toBe('toast')
+    expect(bridge.hideOverlay).not.toHaveBeenCalled()
+  })
+
+  it('AI 正常：照常收起「仍在等待」的提示', async () => {
+    await finishLate('applied')
+    expect(lastPresented()).not.toBe('toast')
+    expect(bridge.hideOverlay).toHaveBeenCalled()
+  })
+})
+
 describe('RecorderOrchestrator 超時與遲到結果', () => {
   // 只假造定時器和 Date；performance.now 保持真實，錄音時長按喂進去的取樣數算。
   // 超時兜底裡用的是 window.setTimeout；測試環境沒有 window，指向全域性物件即可拿到假定時器。
@@ -492,15 +522,13 @@ describe('RecorderOrchestrator 超時與遲到結果', () => {
     expect(orch.getState()).toBe('idle')
     expect(overlayStates()).toContain('thinking') // 寬限期提示「仍在獲取結果」
 
-    provider.callbacks!.onFinal(finalResult('遲到了', { aiStatus: 'failed' }))
+    provider.callbacks!.onFinal(finalResult('遲到了'))
     await vi.advanceTimersByTimeAsync(100)
     await flush(60)
 
     expect(bridge.pasteText).toHaveBeenCalledTimes(1)
     expect(store.history).toHaveLength(1)
     expect(store.history[0]).toMatchObject({ asrText: '遲到了' })
-    expect(lastPresented()).toBe('toast')
-    expect(bridge.hideOverlay).not.toHaveBeenCalled() // 遲到結果也不送收起，免得蓋掉提示
 
     // 寬限期結束後不應再補一條超時記錄
     await vi.advanceTimersByTimeAsync(16_000)
