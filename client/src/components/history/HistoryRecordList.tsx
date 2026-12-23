@@ -30,6 +30,12 @@ const ASR_PROVIDER_DISPLAY: Record<string, string> = {
   qwen_omni_plus: 'qwen3.5-omni-plus-realtime',
 }
 
+/**
+ * [自訂] 「糾正辨識」要把錄音傳到伺服器，上傳已停用（services/asrCorrection.ts），
+ * 按了只會看到連不上伺服器，所以不顯示入口。
+ */
+const SHOW_ASR_CORRECTION = false
+
 interface HistoryRecordListProps {
   records: HistoryRecord[]
   onDelete: (id: string) => Promise<void> | void
@@ -141,7 +147,7 @@ function HistoryItem({
    * 必須有錄音路徑：沒有音訊的糾正對改進識別沒有用。路徑存在但檔案已被保留期清掉
    * 這種情況留給面板去說明 —— 列表渲染時不該為每一行去摸一次磁碟。
    */
-  const canCorrectAsr = Boolean(
+  const canCorrectAsr = SHOW_ASR_CORRECTION && Boolean(
     onSaveAsrCorrection && record.workMode === 'server' && record.asrText && !isEmpty && record.audioFilePath,
   )
   const asrCorrectionSubmitted = Boolean(record.asrCorrectionId)
