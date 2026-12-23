@@ -966,9 +966,12 @@ fn merge_punctuation(original: &str, retry: &str) -> Option<String> {
         let found: String =
             (start + 1..end).filter(|&k| is_punctuation_at(&retry, k)).map(|k| retry[k]).collect();
         let Some(target) = target.filter(|_| !found.is_empty()) else { continue };
-        // 重試以標點收尾，原文後面卻還有字：重試提早結束，這個句號的位置是錯的
-        if j + 1 == b.len() && target + 1 < a.len() {
-            return None;
+        // 標點兩側的字在原文裡也要相鄰，否則「先不要寄等主管」會變成「先不要，寄等主管」
+        match aligned[j + 1..].iter().flatten().next() {
+            Some(&following) if following != target + 1 => continue,
+            // 後面沒有對到的字，原文卻還有：重試提早結束，這個句號的位置是錯的
+            None if target + 1 < a.len() => return None,
+            _ => {}
         }
         // 對到單字中間就不放，免得把單字或數字拆開
         let at = a[target].0;
@@ -1208,6 +1211,12 @@ mod tests {
         assert_eq!(
             restore("合約的內容我們討論過了我不同意簽署請你轉告對方", "合約的內容我們討論過了，我同意簽署，請你轉告對方。"),
             "合約的內容我們討論過了，我不同意簽署，請你轉告對方。"
+        );
+        // 標點旁邊漏了字：位置不明確，這個標點不放，其他照放
+        assert_eq!(restore("報價單先不要寄等主管看過再說", "報價單先不要，等主管看過再說。"), "報價單先不要寄等主管看過再說。");
+        assert_eq!(
+            restore("please do not send wait for the manager to approve it", "Please do not, wait for the manager to approve it."),
+            "please do not send wait for the manager to approve it."
         );
         // 多出來的字也不帶進來
         assert_eq!(
