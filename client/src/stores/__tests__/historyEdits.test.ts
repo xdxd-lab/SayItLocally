@@ -1,6 +1,9 @@
 // @ts-expect-error 本專案沒裝 @types/node
 import { readFileSync } from 'node:fs'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import zhTW from '@/i18n/locales/zh-TW.json'
 
 const update = vi.hoisted(() => vi.fn())
 vi.mock('@/services/store', () => ({ updateHistoryRecord: update }))
@@ -94,21 +97,6 @@ describe('歷史修改的暫存', () => {
     expect(edits.getHistoryEdit('a')).toBeUndefined()
   })
 
-  it('放棄修改只丟掉失敗的，不影響正在寫入的', async () => {
-    const write = heldWrite()
-    const saving = edits.saveHistoryEdit('a', '寫入中')
-    await Promise.resolve()
-    update.mockRejectedValueOnce(new Error('locked'))
-    await edits.saveHistoryEdit('b', '失敗')
-    edits.discardFailedHistoryEdit('a')
-    edits.discardFailedHistoryEdits()
-    expect(edits.getUnsavedHistoryEdits()).toHaveLength(0)
-    expect(edits.getHistoryEdit('a')?.text).toBe('寫入中')
-    write.finish()
-    await saving
-    expect(onSaved).toHaveBeenCalledTimes(1)
-  })
-
   it('刪除或清除歷史後不留下文字，也不再寫回', async () => {
     update.mockRejectedValue(new Error('locked'))
     await edits.saveHistoryEdit('a', '甲')
@@ -128,6 +116,171 @@ describe('歷史修改的暫存', () => {
     await edits.saveHistoryEdit('a', '甲')
     expect(edits.getUnsavedHistoryEdits()).toBe(edits.getUnsavedHistoryEdits())
     expect(edits.getFailedHistoryEdit('a')).toBe(edits.getFailedHistoryEdit('a'))
+  })
+})
+
+/** 打開編輯框、改字、失焦，而且存檔失敗。 */
+async function failedEdit(id: string, text: string, savedText = '原文') {
+  update.mockRejectedValueOnce(new Error('locked'))
+  edits.openHistoryDraft(id, savedText)
+  edits.changeHistoryDraft(id, text)
+  edits.commitHistoryDraft(id, savedText)
+  await settle()
+  expect(edits.getFailedHistoryEdit(id)?.text).toBe(text)
+  update.mockClear()
+}
+
+const settle = () => new Promise<void>((resolve) => setTimeout(resolve))
+
+describe('編輯框', () => {
+  it('失焦或卸載就存，沒改過不存', async () => {
+    edits.openHistoryDraft('a', '原文')
+    edits.commitHistoryDraft('a', '原文')
+    expect(edits.getHistoryDraft('a')).toBeUndefined()
+    expect(update).not.toHaveBeenCalled()
+
+    edits.openHistoryDraft('a', '原文')
+    edits.changeHistoryDraft('a', '新的')
+    edits.commitHistoryDraft('a', '原文')
+    edits.commitHistoryDraft('a', '原文') // 失焦之後又卸載
+    await settle()
+    expect(update.mock.calls.map((call) => call[1].llmText)).toEqual(['新的'])
+  })
+
+  it('失敗後資料庫已恢復，失焦與卸載仍不寫入，捨棄後維持原文', async () => {
+    await failedEdit('a', '不要的字')
+    edits.commitHistoryDraft('a', '原文') // 滑鼠按「捨棄」或用 Tab 離開編輯框
+    await settle()
+    expect(update).not.toHaveBeenCalled()
+    expect(edits.getHistoryDraft('a')).toBe('不要的字')
+
+    edits.requestHistoryDiscard()
+    edits.discardHistoryEdits(edits.getHistoryDiscardRequest()!)
+    expect(edits.getHistoryDraft('a')).toBeUndefined()
+    expect(edits.getUnsavedHistoryEdits()).toHaveLength(0)
+    edits.commitHistoryDraft('a', '原文') // 編輯框卸載
+    await settle()
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('失敗後繼續打的字不會不見：取消捨棄後還在，重試存的是最新的', async () => {
+    await failedEdit('a', '甲')
+    edits.changeHistoryDraft('a', '甲乙')
+    edits.commitHistoryDraft('a', '原文')
+    edits.requestHistoryDiscard()
+    edits.cancelHistoryDiscard()
+    expect(edits.getHistoryDraft('a')).toBe('甲乙')
+    expect(edits.getUnsavedHistoryEdits().map((edit) => edit.text)).toEqual(['甲乙'])
+    await edits.retryHistoryEdits()
+    expect(update).toHaveBeenCalledExactlyOnceWith('a', expect.objectContaining({ llmText: '甲乙' }))
+  })
+
+  it('編輯框的重試會寫入；改回原文就不必存', async () => {
+    await failedEdit('a', '甲')
+    edits.submitHistoryDraft('a', '原文')
+    await settle()
+    expect(update).toHaveBeenCalledTimes(1)
+
+    await failedEdit('a', '乙', '甲')
+    edits.changeHistoryDraft('a', '甲')
+    edits.commitHistoryDraft('a', '甲')
+    expect(edits.getUnsavedHistoryEdits()).toHaveLength(0)
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('寫入期間接著改，那次寫入失敗時留下較新的文字', async () => {
+    const write = heldWrite()
+    void edits.saveHistoryEdit('a', '甲')
+    await settle()
+    edits.openHistoryDraft('a', '原文')
+    expect(edits.getHistoryDraft('a')).toBe('甲')
+    edits.changeHistoryDraft('a', '甲乙')
+    write.fail()
+    await settle()
+    expect(edits.getFailedHistoryEdit('a')?.text).toBe('甲乙')
+    expect(edits.getHistoryDraft('a')).toBe('甲乙')
+  })
+
+  it('Esc 放棄打開中的與失敗的文字', async () => {
+    edits.openHistoryDraft('a', '原文')
+    edits.changeHistoryDraft('a', '甲')
+    edits.cancelHistoryDraft('a')
+    await failedEdit('b', '乙')
+    edits.cancelHistoryDraft('b')
+    for (const id of ['a', 'b']) {
+      expect(edits.getHistoryDraft(id)).toBeUndefined()
+      edits.commitHistoryDraft(id, '原文')
+    }
+    await settle()
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('刪除記錄後，還開著的編輯框不再寫回', async () => {
+    edits.openHistoryDraft('a', '原文')
+    edits.changeHistoryDraft('a', '甲')
+    edits.forgetDeletedHistoryEdit('a')
+    edits.commitHistoryDraft('a', '原文')
+    await settle()
+    expect(update).not.toHaveBeenCalled()
+  })
+})
+
+describe('捨棄的確認', () => {
+  it.each(['成功', '失敗'])('重試寫入中不能捨棄，寫入%s後照實際結果', async (result) => {
+    await failedEdit('a', '甲')
+    const write = heldWrite()
+    void edits.retryHistoryEdits()
+    await settle()
+    edits.requestHistoryDiscard()
+    expect(edits.getHistoryDiscardRequest()).toBeNull()
+
+    if (result === '成功') write.finish()
+    else write.fail()
+    await settle()
+    expect(edits.getUnsavedHistoryEdits()).toHaveLength(result === '成功' ? 0 : 1)
+    edits.requestHistoryDiscard()
+    expect(edits.getHistoryDiscardRequest()).toEqual(result === '成功' ? null : ['a'])
+  })
+
+  it('問的那幾筆存好後就不再問，下次失敗也不會自己跳出來', async () => {
+    await failedEdit('a', '甲')
+    edits.requestHistoryDiscard()
+    expect(edits.getHistoryDiscardRequest()).toEqual(['a'])
+    await failedEdit('b', '乙')
+    await edits.saveHistoryEdit('a', '甲')
+    expect(edits.getHistoryDiscardRequest()).toBeNull() // b 還沒存好，但沒有問過它
+
+    await failedEdit('a', '甲又改了')
+    expect(edits.getHistoryDiscardRequest()).toBeNull()
+  })
+
+  it('確認框開著時才失敗的那一筆不會一起捨棄', async () => {
+    await failedEdit('a', '甲')
+    edits.requestHistoryDiscard()
+    await failedEdit('b', '乙')
+    edits.discardHistoryEdits(edits.getHistoryDiscardRequest()!)
+    expect(edits.getUnsavedHistoryEdits().map((edit) => edit.text)).toEqual(['乙'])
+  })
+})
+
+describe('提醒的畫面', () => {
+  const render = async () => {
+    const { default: UnsavedHistoryEdits } = await import('@/components/UnsavedHistoryEdits')
+    return renderToStaticMarkup(createElement(UnsavedHistoryEdits))
+  }
+
+  it('重試中停用「捨棄」並說明原因，有結果後恢復', async () => {
+    await failedEdit('a', '甲')
+    expect(await render()).not.toMatch(/disabled=""/)
+    const write = heldWrite()
+    void edits.retryHistoryEdits()
+    await settle()
+    const html = await render()
+    expect(html).toContain(zhTW['history.unsavedRetrying'])
+    expect(html).toMatch(new RegExp(`disabled=""[^>]*>${zhTW['history.unsavedDiscard']}<`))
+    write.fail()
+    await settle()
+    expect(await render()).not.toMatch(/disabled=""/)
   })
 })
 

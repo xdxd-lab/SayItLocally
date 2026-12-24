@@ -35,7 +35,7 @@ import {
   getSetting,
   type HistoryRecord,
 } from '@/services/store'
-import { forgetDeletedHistoryEdit, onHistoryEditSaved, saveHistoryEdit } from '@/stores/historyEdits'
+import { forgetDeletedHistoryEdit, onHistoryEditSaved } from '@/stores/historyEdits'
 import type { TranslationKey } from '@/i18n'
 import { useT } from '@/i18n/useT'
 import { applyTextTransforms, restoreHotwordSpacing } from '@/services/textPostProcess'
@@ -761,7 +761,7 @@ export default function History() {
         onDelete={(id) => setPendingDelete(records.find((r) => r.id === id) ?? null)}
         onToggleFavorite={handleToggleFavorite}
         onReprocess={handleReprocess}
-        onEdit={saveHistoryEdit}
+        editable
         onSaveAsrCorrection={handleSaveAsrCorrection}
         highlight={debouncedKeyword}
         emptyText={t(EMPTY_TEXT_KEYS[listState] ?? 'history.empty')}

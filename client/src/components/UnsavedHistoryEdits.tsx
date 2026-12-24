@@ -4,8 +4,11 @@ import { Feedback } from '@/components/ui/feedback'
 import { useT } from '@/i18n/useT'
 import { copyText } from '@/services/bridge'
 import {
-  discardFailedHistoryEdits,
+  cancelHistoryDiscard,
+  discardHistoryEdits,
+  getHistoryDiscardRequest,
   getUnsavedHistoryEdits,
+  requestHistoryDiscard,
   retryHistoryEdits,
   subscribeHistoryEdits,
 } from '@/stores/historyEdits'
@@ -16,11 +19,14 @@ import {
  */
 export default function UnsavedHistoryEdits() {
   const t = useT()
-  const unsaved = useSyncExternalStore(subscribeHistoryEdits, getUnsavedHistoryEdits)
-  const [confirming, setConfirming] = useState(false)
+  const unsaved = useSyncExternalStore(subscribeHistoryEdits, getUnsavedHistoryEdits, getUnsavedHistoryEdits)
+  const discarding = useSyncExternalStore(subscribeHistoryEdits, getHistoryDiscardRequest, getHistoryDiscardRequest)
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
 
   if (unsaved.length === 0) return null
+
+  // 寫入送出後就收不回來，等這次重試有結果才能捨棄
+  const retrying = unsaved.some((edit) => edit.status === 'saving')
 
   const copy = async () => {
     try {
@@ -37,22 +43,23 @@ export default function UnsavedHistoryEdits() {
       <Feedback
         tone="warning"
         message={t('history.unsavedEdits', { count: unsaved.length })}
+        detail={retrying ? t('history.unsavedRetrying') : undefined}
         actions={[
           { label: t('common.retry'), onClick: () => void retryHistoryEdits() },
           {
             label: t(copyState === 'copied' ? 'record.copied' : copyState === 'failed' ? 'history.unsavedCopyFailed' : 'history.unsavedCopy'),
             onClick: () => void copy(),
           },
-          { label: t('history.unsavedDiscard'), onClick: () => setConfirming(true) },
+          { label: t('history.unsavedDiscard'), onClick: requestHistoryDiscard, disabled: retrying },
         ]}
       />
-      {confirming && (
+      {discarding && (
         <ConfirmDialog
           title={t('history.unsavedDiscardTitle')}
           body={t('history.unsavedDiscardBody')}
           confirmLabel={t('history.unsavedDiscard')}
-          onConfirm={discardFailedHistoryEdits}
-          onClose={() => setConfirming(false)}
+          onConfirm={() => discardHistoryEdits(discarding)}
+          onClose={cancelHistoryDiscard}
         />
       )}
     </div>

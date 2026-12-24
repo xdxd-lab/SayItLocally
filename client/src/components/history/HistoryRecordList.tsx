@@ -13,7 +13,16 @@ import { historyFailureReasonDisplay } from '@/i18n/displayNames'
 import { describeLocalModelError, errorDetailText } from '@/lib/errorMessages'
 import { isImeKey } from '@/lib/imeKey'
 import { addRuntimeEvent } from '@/services/debugLog'
-import { discardFailedHistoryEdit, getFailedHistoryEdit, getHistoryEdit, subscribeHistoryEdits } from '@/stores/historyEdits'
+import {
+  cancelHistoryDraft,
+  changeHistoryDraft,
+  commitHistoryDraft,
+  getFailedHistoryEdit,
+  getHistoryDraft,
+  openHistoryDraft,
+  submitHistoryDraft,
+  subscribeHistoryEdits,
+} from '@/stores/historyEdits'
 import { useRecordingPlayback } from './useRecordingPlayback'
 import { AudioProgressBar } from './AudioProgressBar'
 import { AsrCorrectionDialog } from './AsrCorrectionDialog'
@@ -42,8 +51,8 @@ interface HistoryRecordListProps {
   onDelete: (id: string) => Promise<void> | void
   onToggleFavorite?: (id: string, nextFavorite: boolean) => Promise<void> | void
   onReprocess?: (record: HistoryRecord) => Promise<void> | void
-  /** 手工編輯轉換結果並儲存。存檔失敗的文字由 stores/historyEdits 保留 */
-  onEdit?: (id: string, nextText: string) => Promise<void> | void
+  /** 可以手工編輯轉換結果，由 stores/historyEdits 儲存 */
+  editable?: boolean
   /** 記下「這條的 ASR 糾錯已提交/已撤回」，由頁面寫回本地記錄 */
   onSaveAsrCorrection?: (id: string, patch: Partial<HistoryRecord>) => Promise<void> | void
   emptyText?: string
@@ -100,7 +109,7 @@ function HistoryItem({
   onDelete,
   onToggleFavorite,
   onReprocess,
-  onEdit,
+  editable,
   onSaveAsrCorrection,
   highlight = '',
 }: {
@@ -108,7 +117,7 @@ function HistoryItem({
   onDelete: () => void
   onToggleFavorite?: (nextFavorite: boolean) => void
   onReprocess?: () => Promise<void> | void
-  onEdit?: (nextText: string) => Promise<void> | void
+  editable?: boolean
   onSaveAsrCorrection?: (patch: Partial<HistoryRecord>) => Promise<void> | void
   highlight?: string
 }) {
@@ -120,11 +129,11 @@ function HistoryItem({
   // 本來就是個明確的意圖，值得使用者點一下。
   // 別再改回 hover —— 那條路已經走過一次了。
   const [expanded, setExpanded] = useState(false)
-  const [editing, setEditing] = useState(false)
-  const [editText, setEditText] = useState('')
-  // [自訂] 存檔失敗的修改留在頁面之外，回到這一筆時會重新打開編輯框
-  const unsaved = useSyncExternalStore(subscribeHistoryEdits, () => getFailedHistoryEdit(record.id))
-  const editFailed = Boolean(unsaved)
+  const readDraft = () => getHistoryDraft(record.id)
+  const editText = useSyncExternalStore(subscribeHistoryEdits, readDraft, readDraft)
+  const editing = editText !== undefined
+  const readFailed = () => Boolean(getFailedHistoryEdit(record.id))
+  const editFailed = useSyncExternalStore(subscribeHistoryEdits, readFailed, readFailed)
   const [reprocessing, setReprocessing] = useState(false)
   const [reprocessError, setReprocessError] = useState('')
   const [downloading, setDownloading] = useState(false)
@@ -175,67 +184,12 @@ function HistoryItem({
   }, [onReprocess, reprocessing, record.id])
 
   // ── 編輯：自動儲存（失焦 / 離開頁面即存，無需按鈕）──
-  // 用 ref 儲存最新值，供失焦回撥與卸載清理讀取，避免閉包拿到舊值。
-  const editTextRef = useRef('')
-  const editingRef = useRef(false)
-  const textRef = useRef(text)
-  const onEditRef = useRef(onEdit)
-  textRef.current = text
-  onEditRef.current = onEdit
-
-  const openEditor = useCallback((initial: string) => {
-    editTextRef.current = initial
-    editingRef.current = true
-    setEditText(initial)
-    setEditing(true)
-  }, [])
-
-  // 上一次修改還在寫入時，從那份文字接著改
-  const startEdit = useCallback(() => {
-    openEditor(getHistoryEdit(record.id)?.text ?? text)
-  }, [openEditor, record.id, text])
-
-  // 提交：僅當仍在編輯且內容有變化時寫回。冪等——重複呼叫（失焦後又卸載）不會重複儲存。
-  const commitEdit = useCallback(() => {
-    if (!editingRef.current) return
-    editingRef.current = false
-    setEditing(false)
-    const next = editTextRef.current
-    if (!onEditRef.current) return
-    // [自訂] 失敗的修改沒有再改也要重試；改回資料庫裡的內容就不必存了
-    const pending = getHistoryEdit(record.id)
-    if (pending?.status === 'failed') {
-      if (next === textRef.current) {
-        discardFailedHistoryEdit(record.id)
-        return
-      }
-    } else if (next === (pending?.text ?? textRef.current)) return
-    void onEditRef.current(next)
-  }, [record.id])
-
-  // 取消：不儲存，直接退出（後續失焦/卸載因 editingRef=false 而跳過）。
-  const cancelEdit = useCallback(() => {
-    editingRef.current = false
-    setEditing(false)
-    discardFailedHistoryEdit(record.id)
-  }, [record.id])
-
-  // [自訂] 存不進去就回到編輯狀態並保留改過的文字，離開再回來也一樣；
-  // 從頁面上方重試時先收起編輯框，又失敗才會再打開
-  const lastUnsavedRef = useRef(unsaved)
-  useEffect(() => {
-    const previous = lastUnsavedRef.current
-    lastUnsavedRef.current = unsaved
-    if (unsaved) {
-      if (!editingRef.current) openEditor(unsaved.text)
-    } else if (previous && editingRef.current && editTextRef.current === previous.text) {
-      editingRef.current = false
-      setEditing(false)
-    }
-  }, [openEditor, unsaved])
+  // [自訂] 文字與存檔結果都在 stores/historyEdits：存不進去時編輯框會留著，離開再回來也一樣。
+  const savedTextRef = useRef(text)
+  savedTextRef.current = text
 
   // 離開頁面（元件卸載）時若仍在編輯，自動儲存。
-  useEffect(() => () => commitEdit(), [commitEdit])
+  useEffect(() => () => commitHistoryDraft(record.id, savedTextRef.current), [record.id])
 
   const handleDownloadAudio = useCallback(async () => {
     if (!record.audioFilePath || downloading) return
@@ -290,26 +244,26 @@ function HistoryItem({
               <div onClick={(e) => e.stopPropagation()}>
                 <textarea
                   value={editText}
-                  onChange={(e) => { setEditText(e.target.value); editTextRef.current = e.target.value }}
+                  onChange={(e) => changeHistoryDraft(record.id, e.target.value)}
                   // 儲存失敗後重新出現時不搶焦點，使用者可能已經在別處打字
                   autoFocus={!editFailed}
                   aria-label={t('record.editText')}
                   rows={Math.min(Math.max(editText.split('\n').length, 2), 12)}
                   className="w-full resize-y rounded-md border border-input-border bg-input-bg px-2.5 py-1.5 text-sm leading-relaxed focus:border-input-focus-border focus:outline-none"
-                  onBlur={commitEdit}
+                  onBlur={() => commitHistoryDraft(record.id, text)}
                   onKeyDown={(e) => {
                     // [自訂] 選字時按 Esc 是取消選字，不能連同整段修改一起丟掉
                     if (isImeKey(e.nativeEvent)) return
-                    // Esc 取消（不儲存）；Ctrl/Cmd+Enter 立即儲存（失焦觸發提交）
-                    if (e.key === 'Escape') { e.preventDefault(); cancelEdit() }
-                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); (e.target as HTMLTextAreaElement).blur() }
+                    // Esc 取消（不儲存）；Ctrl/Cmd+Enter 立即儲存
+                    if (e.key === 'Escape') { e.preventDefault(); cancelHistoryDraft(record.id) }
+                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); submitHistoryDraft(record.id, text) }
                   }}
                 />
-                <span className="mt-1 inline-block text-[11px] text-muted-foreground">{t('record.editHint')}</span>
+                <span className="mt-1 inline-block text-[11px] text-muted-foreground">{t(editFailed ? 'record.editHintUnsaved' : 'record.editHint')}</span>
                 {editFailed && (
                   <p role="alert" className="mt-1 text-xs text-destructive-strong">
                     {t('history.saveFailed')}{' '}
-                    <button type="button" onClick={commitEdit} className="underline underline-offset-2">{t('common.retry')}</button>
+                    <button type="button" onClick={() => submitHistoryDraft(record.id, text)} className="underline underline-offset-2">{t('common.retry')}</button>
                   </p>
                 )}
               </div>
@@ -474,11 +428,11 @@ function HistoryItem({
                       按鈕之間也就被撐到 8px，比右上角那排（gap-0.5）散得多。
                       這裡組內用 gap-0.5 與上排統一，組與文字之間仍由外層的 gap-2 分隔。 */}
                   <div className="flex items-center gap-0.5">
-                    {!isEmpty && onEdit && !editing && (
+                    {!isEmpty && editable && !editing && (
                       <Tooltip content={t('record.editText')}>
                         <button
                           type="button"
-                          onClick={startEdit}
+                          onClick={() => openHistoryDraft(record.id, text)}
                           className="relative top-[0.5px] flex h-7 w-7 items-center justify-center rounded p-1.5 hover:bg-accent"
                           aria-label={t('record.edit')}
                         >
@@ -604,7 +558,7 @@ function DayGroup({
   onDelete,
   onToggleFavorite,
   onReprocess,
-  onEdit,
+  editable,
   onSaveAsrCorrection,
   highlight,
 }: {
@@ -613,7 +567,7 @@ function DayGroup({
   onDelete: (id: string) => void
   onToggleFavorite?: (id: string, nextFavorite: boolean) => Promise<void> | void
   onReprocess?: (record: HistoryRecord) => Promise<void> | void
-  onEdit?: (id: string, nextText: string) => Promise<void> | void
+  editable?: boolean
   onSaveAsrCorrection?: (id: string, patch: Partial<HistoryRecord>) => Promise<void> | void
   highlight?: string
 }) {
@@ -629,7 +583,7 @@ function DayGroup({
               onDelete={() => onDelete(record.id)}
               onToggleFavorite={onToggleFavorite ? (next) => onToggleFavorite(record.id, next) : undefined}
               onReprocess={onReprocess ? () => onReprocess(record) : undefined}
-              onEdit={onEdit ? (nextText) => onEdit(record.id, nextText) : undefined}
+              editable={editable}
               onSaveAsrCorrection={onSaveAsrCorrection ? (patch) => onSaveAsrCorrection(record.id, patch) : undefined}
               highlight={highlight}
             />
@@ -645,7 +599,7 @@ export default function HistoryRecordList({
   onDelete,
   onToggleFavorite,
   onReprocess,
-  onEdit,
+  editable,
   onSaveAsrCorrection,
   emptyText,
   highlight,
@@ -669,7 +623,7 @@ export default function HistoryRecordList({
           onDelete={onDelete}
           onToggleFavorite={onToggleFavorite}
           onReprocess={onReprocess}
-          onEdit={onEdit}
+          editable={editable}
           onSaveAsrCorrection={onSaveAsrCorrection}
           highlight={highlight}
         />
