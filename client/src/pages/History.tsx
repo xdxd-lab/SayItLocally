@@ -23,6 +23,7 @@ import { useSlidingIndicator } from '@/components/ui/useSlidingIndicator'
 import HistoryRecordList from '@/components/history/HistoryRecordList'
 import HistoryOffNotice from '@/components/HistoryOffNotice'
 import { Feedback } from '@/components/ui/feedback'
+import { historyTextStats } from '@/lib/historyText'
 import { recordingToDelete } from '@/lib/recordingToDelete'
 import { historyListState, type HistoryListState } from '@/lib/localGuidance'
 import { describeExportError, exportHistory } from '@/services/exports'
@@ -655,8 +656,7 @@ export default function History() {
       llmText: replacedLlm,
       asrMs: result.asrMs,
       llmMs: result.llmMs,
-      charCount: (result.llmText || result.asrText).length,
-      isEmpty: !(result.llmText || result.asrText).trim(),
+      ...historyTextStats(replacedLlm),
       workMode,
       aiSource: meta.aiSource,
       aiStatus: meta.aiStatus,

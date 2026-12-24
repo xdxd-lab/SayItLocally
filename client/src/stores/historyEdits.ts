@@ -1,3 +1,4 @@
+import { historyTextStats } from '@/lib/historyText'
 import { updateHistoryRecord, type HistoryRecord } from '@/services/store'
 
 /**
@@ -62,8 +63,7 @@ export function saveHistoryEdit(id: string, text: string, editedAt = Date.now())
     if (edits.get(id) !== edit) return // 排隊時又改了一次，或這筆已刪除
     const patch: SavedHistoryEdit = {
       llmText: text,
-      charCount: text.length,
-      isEmpty: !text.trim(),
+      ...historyTextStats(text),
       manualEditedAt: editedAt,
     }
     try {
