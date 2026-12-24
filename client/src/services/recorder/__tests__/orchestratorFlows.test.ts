@@ -1377,6 +1377,88 @@ describe('[自訂] 開始錄音時模型還在載入', () => {
     nothingKept()
   })
 
+  describe.each(['hands-free', 'ptt-toggle'])('「等待中」再按一次就結束（%s）', (key) => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
+      vi.advanceTimersByTime(1000)
+    })
+    /** 過了 500ms 的冷卻才算使用者的另一次按鍵。 */
+    const pressAgain = async (event = key) => {
+      await vi.advanceTimersByTimeAsync(600)
+      emit(event)
+      await flush()
+    }
+
+    it('之後的聲音不收，載入中按第三次也不會重新開始或辨識兩次', async () => {
+      await ready()
+      await pressWhileLoading(key)
+      feedAudio(2, 1000)
+      const late = lateAudio()
+      await pressAgain()
+      expect(stopCapture).toHaveBeenCalledTimes(1)
+      late(2, 2000)
+      await pressAgain()
+      late(1, 2000)
+      expect(startCapture).toHaveBeenCalledTimes(1)
+      await loaded()
+      late(1, 2000)
+      await flush(60)
+      expect(recognized().map(segments)).toEqual([[[1000, 2]]])
+      expect(archived()).toEqual(recognized())
+      expect(store.history).toMatchObject([{ durationSec: 2 }])
+      expect(orch.getState()).toBe('idle')
+
+      // 之後照常：按一次開始，再按一次結束
+      await pressAgain()
+      expect(orch.getState()).toBe('recording')
+      feedAudio(1, 3000)
+      await pressAgain()
+      await flush(60)
+      expect(recognized().map(segments)).toEqual([[[1000, 2]], [[3000, 1]]])
+    })
+
+    it('不到 0.5 秒就結束：當下取消，第三次按下是新的錄音', async () => {
+      await ready()
+      await pressWhileLoading(key)
+      feedAudio(0.3, 1000)
+      await pressAgain()
+      nothingKept()
+      await vi.advanceTimersByTimeAsync(600)
+      await pressWhileLoading(key)
+      feedAudio(1, 2000)
+      await loaded()
+      await pressAgain()
+      await flush(60)
+      expect(recognized().map(segments)).toEqual([[[2000, 1]]])
+    })
+
+    it('同一次按鍵重複送來的事件不算結束', async () => {
+      await ready()
+      await pressWhileLoading(key)
+      feedAudio(1, 1000)
+      emit(key)
+      await vi.advanceTimersByTimeAsync(400)
+      emit(key)
+      await flush()
+      expect(h.state.data).not.toBeNull()
+      await loaded()
+      expect(orch.getState()).toBe('recording')
+    })
+  })
+
+  it('「等待中」從按住說話改成免持：不算結束，放開後繼續錄', async () => {
+    await ready()
+    await pressWhileLoading()
+    feedAudio(1, 1000)
+    emit('hands-free')
+    await release()
+    expect(h.state.data).not.toBeNull()
+    feedAudio(1, 2000)
+    await loaded()
+    expect(orch.getState()).toBe('recording')
+    expect(segments(join(h.state.data ? orch['run'].recordedChunks : []))).toEqual([[1000, 1], [2000, 1]])
+  })
+
   it('載入中放開之後，仍可按 Esc 取消', async () => {
     await ready()
     await pressWhileLoading()
@@ -1582,6 +1664,7 @@ describe('[自訂] 開始錄音時模型還在載入', () => {
     await flush()
     expect(escape()[0]).toBe('off')
     feedAudio(1)
+    emit('ptt-toggle')
     emit('ptt-up')
     await flush()
     expect(stopCapture).not.toHaveBeenCalled()

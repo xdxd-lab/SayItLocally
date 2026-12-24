@@ -2219,6 +2219,13 @@ export class RecorderOrchestrator {
     }
     this.lastToggleTime = now
 
+    // [自訂] 「等待中」用同一種方式再按一次就是結束，規則同放開按鍵。按住說話時按免持是改成免持，不算
+    if (this.startRecordingLock && this.provider.mode === 'local' && isHandsFree === this.handsFreeMode) {
+      this.run.pendingStopWhileStarting = true
+      this.releaseWhileStarting()
+      return
+    }
+
     if (this.state === 'idle') {
       if (isHandsFree) {
         this.handsFreeMode = true
