@@ -52,7 +52,7 @@ export default function FeedbackSection() {
         setSubmitted(false)
         setMessage({ ok: false, text: result.message })
       }
-    } catch (err) {
+    } catch {
       setSubmitted(false)
       setMessage({ ok: false, text: t('feedback.networkError') })
     } finally {

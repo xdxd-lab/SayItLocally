@@ -11,7 +11,7 @@ import {
   CUSTOM_THEMES_KEY,
   LEGACY_MANUAL_WORDS_KEY,
 } from './hotwords/model'
-import { getAppPromptRules, getUserStats } from './personalization/store'
+import { getAppPromptRules } from './personalization/store'
 import {
   countHistory,
   getPromptPresets,
@@ -105,18 +105,6 @@ async function saveTextFile(defaultPath: string, content: string, filters: Array
     defaultPath,
     content,
     filters,
-  })
-
-  return {
-    canceled: !filePath,
-    filePath: filePath || null,
-  }
-}
-
-async function saveBundle(defaultPath: string, files: Array<{ name: string; content: string }>): Promise<SaveResult> {
-  const filePath = await bridge.saveExportBundle({
-    defaultPath,
-    files,
   })
 
   return {

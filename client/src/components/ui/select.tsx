@@ -1,4 +1,4 @@
-import { forwardRef, useState, useRef, useEffect, type KeyboardEvent } from 'react'
+import { forwardRef, isValidElement, useState, useRef, useEffect, type KeyboardEvent } from 'react'
 import { ChevronDown, Check } from 'lucide-react'
 import { useT } from '@/i18n/useT'
 import { cn } from '@/lib/utils'
@@ -39,7 +39,7 @@ export interface SelectProps {
   menuAlign?: 'stretch' | 'end'
 }
 
-const Select = forwardRef<HTMLDivElement, SelectProps>(
+const Select = forwardRef<HTMLButtonElement, SelectProps>(
   ({ value, onChange, options, children, className, placeholder, disabled = false, labelledBy, size = 'default', menuAlign = 'stretch' }, ref) => {
     const sm = size === 'sm'
     const t = useT()
@@ -51,8 +51,8 @@ const Select = forwardRef<HTMLDivElement, SelectProps>(
 
     if (!options && children) {
       const childArray = Array.isArray(children) ? children : [children]
-      childArray.forEach((child: any) => {
-        if (child?.type === 'option') {
+      childArray.forEach((child) => {
+        if (isValidElement<{ value?: string; children?: string }>(child) && child.type === 'option') {
           parsedOptions.push({
             value: child.props.value || '',
             label: child.props.children || '',
@@ -130,7 +130,7 @@ const Select = forwardRef<HTMLDivElement, SelectProps>(
         onKeyDown={handleKeyDown}
       >
         <button
-          ref={ref as any}
+          ref={ref}
           type="button"
           onClick={(event) => {
             if (disabled) return

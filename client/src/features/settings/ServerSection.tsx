@@ -19,7 +19,6 @@ import { checkForUpdateNow, discardPendingForChannelSwitch } from '@/features/up
 import { getSetting, setSetting } from '@/services/store'
 import { setEngineDraftDirty } from '@/stores/engineDraft'
 import { describeServerError } from '@/lib/errorMessages'
-import { t } from '@/i18n'
 import { useT } from '@/i18n/useT'
 
 interface ServiceResult {

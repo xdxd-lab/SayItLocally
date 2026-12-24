@@ -371,7 +371,6 @@ export default function PersonalizationPage() {
               <div className="space-y-2">
                 {appUsageEntries.map(([appName, count]) => {
                   const maxCount = appUsageEntries[0][1]
-                  const total = appUsageEntries.reduce((a, [, c]) => a + c, 0) || 1
                   const pct = Math.max((count / maxCount) * 100, 3)
                   return (
                     <div key={appName} className="flex items-center gap-3">

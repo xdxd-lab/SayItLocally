@@ -113,11 +113,11 @@ describe('summarizeAppContext', () => {
 
 describe('buildStatsAppId', () => {
   it('優先使用 processName', () => {
-    expect(buildStatsAppId({ processName: 'code.exe' } as any)).toBe('code.exe')
+    expect(buildStatsAppId({ processName: 'code.exe' })).toBe('code.exe')
   })
 
   it('processName 為空時用 exePath 最後一段', () => {
-    expect(buildStatsAppId({ exePath: 'C:\\Apps\\notepad.exe' } as any)).toBe('notepad.exe')
+    expect(buildStatsAppId({ exePath: 'C:\\Apps\\notepad.exe' })).toBe('notepad.exe')
   })
 
   it('都為空時用 promptAppId', () => {

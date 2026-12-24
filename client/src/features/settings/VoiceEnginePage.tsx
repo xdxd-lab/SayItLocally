@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
-import { getSetting, setSetting } from '@/services/store'
+import { setSetting } from '@/services/store'
 import { switchProvider, getWorkMode, type WorkMode } from '@/services/transcription'
 import { refreshRecorderSettings, reconnectProvider } from '@/services/recorder'
 import { refreshModeStatus } from '@/stores/modeStatus'

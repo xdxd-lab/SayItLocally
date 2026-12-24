@@ -1,7 +1,7 @@
 // Provider 管理器 — 根據 workMode 返回對應的 TranscriptionProvider
 
 import { invoke } from '@tauri-apps/api/core'
-import { getSetting, setSetting } from '../store'
+import { setSetting } from '../store'
 import { addRuntimeEvent } from '../debugLog'
 // [自訂 local-only] Server / Cloud API provider 不再匯入，只保留 LocalProvider。
 import { LocalProvider } from './LocalProvider'

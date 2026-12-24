@@ -16,7 +16,7 @@ import { getSetting, setSetting } from '@/services/store'
 import { refreshModeStatus } from '@/stores/modeStatus'
 import { reconnectProvider } from '@/services/recorder'
 import { describeDownloadError, describeModelsDirError, errorDetailText } from '@/lib/errorMessages'
-import { getLocale, t } from '@/i18n'
+import { t } from '@/i18n'
 import { IS_MAC } from '@/lib/platform'
 import { useT } from '@/i18n/useT'
 import {
