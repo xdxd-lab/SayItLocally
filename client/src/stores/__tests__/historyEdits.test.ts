@@ -49,12 +49,12 @@ describe('歷史修改的暫存', () => {
 
     expect(onSaved).not.toHaveBeenCalled()
     expect(edits.getFailedHistoryEdit('a')?.text).toBe('差點不見的字')
-    expect(edits.getFailedHistoryEdits()).toHaveLength(1)
+    expect(edits.getUnsavedHistoryEdits()).toHaveLength(1)
 
     await edits.retryHistoryEdits()
     expect(update).toHaveBeenLastCalledWith('a', expect.objectContaining({ llmText: '差點不見的字', manualEditedAt: 5 }))
     expect(onSaved).toHaveBeenCalledTimes(1)
-    expect(edits.getFailedHistoryEdits()).toHaveLength(0)
+    expect(edits.getUnsavedHistoryEdits()).toHaveLength(0)
   })
 
   it('重試又失敗：文字仍在', async () => {
@@ -62,8 +62,24 @@ describe('歷史修改的暫存', () => {
     await edits.saveHistoryEdit('a', '甲')
     await edits.saveHistoryEdit('b', '乙')
     await edits.retryHistoryEdits()
-    expect(edits.getFailedHistoryEdits().map((edit) => edit.text)).toEqual(['甲', '乙'])
+    expect(edits.getUnsavedHistoryEdits().map((edit) => edit.text)).toEqual(['甲', '乙'])
     expect(onSaved).not.toHaveBeenCalled()
+  })
+
+  it('重試期間提醒不消失，並改用最新的文字；第一次存檔時還不提醒', async () => {
+    update.mockRejectedValueOnce(new Error('locked'))
+    const first = edits.saveHistoryEdit('a', '甲')
+    expect(edits.getUnsavedHistoryEdits()).toHaveLength(0)
+    await first
+
+    const write = heldWrite()
+    const retry = edits.saveHistoryEdit('a', '甲又改了')
+    await Promise.resolve()
+    expect(edits.getHistoryEdit('a')?.status).toBe('saving')
+    expect(edits.getUnsavedHistoryEdits().map((edit) => edit.text)).toEqual(['甲又改了'])
+    write.finish()
+    await retry
+    expect(edits.getUnsavedHistoryEdits()).toHaveLength(0)
   })
 
   it('前一次還在寫入就又修改：依序寫，前一次失敗不會蓋掉新的文字', async () => {
@@ -86,7 +102,7 @@ describe('歷史修改的暫存', () => {
     await edits.saveHistoryEdit('b', '失敗')
     edits.discardFailedHistoryEdit('a')
     edits.discardFailedHistoryEdits()
-    expect(edits.getFailedHistoryEdits()).toHaveLength(0)
+    expect(edits.getUnsavedHistoryEdits()).toHaveLength(0)
     expect(edits.getHistoryEdit('a')?.text).toBe('寫入中')
     write.finish()
     await saving
@@ -104,13 +120,13 @@ describe('歷史修改的暫存', () => {
     expect(update).not.toHaveBeenCalled()
 
     edits.forgetAllHistoryEdits()
-    expect(edits.getFailedHistoryEdits()).toHaveLength(0)
+    expect(edits.getUnsavedHistoryEdits()).toHaveLength(0)
   })
 
   it('狀態沒變時回傳同一份快照，訂閱的元件不會無限重繪', async () => {
     update.mockRejectedValue(new Error('locked'))
     await edits.saveHistoryEdit('a', '甲')
-    expect(edits.getFailedHistoryEdits()).toBe(edits.getFailedHistoryEdits())
+    expect(edits.getUnsavedHistoryEdits()).toBe(edits.getUnsavedHistoryEdits())
     expect(edits.getFailedHistoryEdit('a')).toBe(edits.getFailedHistoryEdit('a'))
   })
 })

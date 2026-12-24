@@ -11,6 +11,8 @@ export interface HistoryEdit {
   text: string
   editedAt: number
   status: 'saving' | 'failed'
+  /** 失敗過、還沒確定存好，包括正在重試的。 */
+  unsaved: boolean
 }
 
 export type SavedHistoryEdit = Pick<HistoryRecord, 'llmText' | 'charCount' | 'isEmpty' | 'manualEditedAt'>
@@ -20,10 +22,10 @@ const queues = new Map<string, Promise<void>>()
 const deletedIds = new Set<string>()
 const listeners = new Set<() => void>()
 const savedListeners = new Set<(id: string, patch: SavedHistoryEdit) => void>()
-let failed: readonly HistoryEdit[] = []
+let unsaved: readonly HistoryEdit[] = []
 
 function notify(): void {
-  failed = [...edits.values()].filter((edit) => edit.status === 'failed')
+  unsaved = [...edits.values()].filter((edit) => edit.unsaved)
   for (const listener of listeners) listener()
 }
 
@@ -48,14 +50,18 @@ export function getFailedHistoryEdit(id: string): HistoryEdit | undefined {
   return edit?.status === 'failed' ? edit : undefined
 }
 
-export function getFailedHistoryEdits(): readonly HistoryEdit[] {
-  return failed
+/**
+ * 提醒用的清單。重試期間仍列在裡面：點提醒的按鈕會讓編輯框失焦並觸發重試，
+ * 提醒若在那一刻消失，那一下就點空了。
+ */
+export function getUnsavedHistoryEdits(): readonly HistoryEdit[] {
+  return unsaved
 }
 
 /** 存一筆修改。不會拋錯，失敗時文字留著等重試。同一筆依序寫入，只有最後的內容算數。 */
 export function saveHistoryEdit(id: string, text: string, editedAt = Date.now()): Promise<void> {
   if (deletedIds.has(id)) return Promise.resolve()
-  const edit: HistoryEdit = { text, editedAt, status: 'saving' }
+  const edit: HistoryEdit = { text, editedAt, status: 'saving', unsaved: edits.get(id)?.unsaved ?? false }
   edits.set(id, edit)
   notify()
 
@@ -70,7 +76,7 @@ export function saveHistoryEdit(id: string, text: string, editedAt = Date.now())
       await updateHistoryRecord(id, patch)
     } catch {
       if (edits.get(id) !== edit) return
-      edits.set(id, { ...edit, status: 'failed' })
+      edits.set(id, { ...edit, status: 'failed', unsaved: true })
       notify()
       return
     }

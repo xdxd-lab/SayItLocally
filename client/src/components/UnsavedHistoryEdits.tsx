@@ -5,7 +5,7 @@ import { useT } from '@/i18n/useT'
 import { copyText } from '@/services/bridge'
 import {
   discardFailedHistoryEdits,
-  getFailedHistoryEdits,
+  getUnsavedHistoryEdits,
   retryHistoryEdits,
   subscribeHistoryEdits,
 } from '@/stores/historyEdits'
@@ -16,15 +16,15 @@ import {
  */
 export default function UnsavedHistoryEdits() {
   const t = useT()
-  const failed = useSyncExternalStore(subscribeHistoryEdits, getFailedHistoryEdits)
+  const unsaved = useSyncExternalStore(subscribeHistoryEdits, getUnsavedHistoryEdits)
   const [confirming, setConfirming] = useState(false)
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
 
-  if (failed.length === 0) return null
+  if (unsaved.length === 0) return null
 
   const copy = async () => {
     try {
-      await copyText(failed.map((edit) => edit.text).join('\n\n'))
+      await copyText(unsaved.map((edit) => edit.text).join('\n\n'))
       setCopyState('copied')
     } catch {
       setCopyState('failed')
@@ -36,7 +36,7 @@ export default function UnsavedHistoryEdits() {
     <div className="mx-auto mb-4 max-w-4xl">
       <Feedback
         tone="warning"
-        message={t('history.unsavedEdits', { count: failed.length })}
+        message={t('history.unsavedEdits', { count: unsaved.length })}
         actions={[
           { label: t('common.retry'), onClick: () => void retryHistoryEdits() },
           {
