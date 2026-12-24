@@ -19,6 +19,7 @@ import {
   commitHistoryDraft,
   getFailedHistoryEdit,
   getHistoryDraft,
+  isHistoryReprocessing,
   openHistoryDraft,
   submitHistoryDraft,
   subscribeHistoryEdits,
@@ -134,7 +135,8 @@ function HistoryItem({
   const editing = editText !== undefined
   const readFailed = () => Boolean(getFailedHistoryEdit(record.id))
   const editFailed = useSyncExternalStore(subscribeHistoryEdits, readFailed, readFailed)
-  const [reprocessing, setReprocessing] = useState(false)
+  const readReprocessing = () => isHistoryReprocessing(record.id)
+  const reprocessing = useSyncExternalStore(subscribeHistoryEdits, readReprocessing, readReprocessing)
   const [reprocessError, setReprocessError] = useState('')
   const [downloading, setDownloading] = useState(false)
   const [downloadStatus, setDownloadStatus] = useState<'idle' | 'ok' | 'fail'>('idle')
@@ -166,7 +168,6 @@ function HistoryItem({
 
   const handleReprocess = useCallback(async () => {
     if (!onReprocess || reprocessing) return
-    setReprocessing(true)
     setReprocessError('')
     try {
       await onReprocess()
@@ -178,8 +179,6 @@ function HistoryItem({
       const modelError = describeLocalModelError(error)
       setReprocessError(modelError ? `${modelError.message} ${reason}` : reason)
       addRuntimeEvent('warn', 'history', 'Transcribe again failed', { recordId: record.id, error: reason })
-    } finally {
-      setReprocessing(false)
     }
   }, [onReprocess, reprocessing, record.id])
 
@@ -244,6 +243,7 @@ function HistoryItem({
               <div onClick={(e) => e.stopPropagation()}>
                 <textarea
                   value={editText}
+                  readOnly={reprocessing}
                   onChange={(e) => changeHistoryDraft(record.id, e.target.value)}
                   // 儲存失敗後重新出現時不搶焦點，使用者可能已經在別處打字
                   autoFocus={!editFailed}
@@ -259,7 +259,7 @@ function HistoryItem({
                     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); submitHistoryDraft(record.id, text) }
                   }}
                 />
-                <span className="mt-1 inline-block text-[11px] text-muted-foreground">{t(editFailed ? 'record.editHintUnsaved' : 'record.editHint')}</span>
+                <span className="mt-1 inline-block text-[11px] text-muted-foreground">{t(reprocessing ? 'record.editLocked' : editFailed ? 'record.editHintUnsaved' : 'record.editHint')}</span>
                 {editFailed && (
                   <p role="alert" className="mt-1 text-xs text-destructive-strong">
                     {t('history.saveFailed')}{' '}
@@ -429,11 +429,12 @@ function HistoryItem({
                       這裡組內用 gap-0.5 與上排統一，組與文字之間仍由外層的 gap-2 分隔。 */}
                   <div className="flex items-center gap-0.5">
                     {!isEmpty && editable && !editing && (
-                      <Tooltip content={t('record.editText')}>
+                      <Tooltip content={t(reprocessing ? 'record.editLocked' : 'record.editText')}>
                         <button
                           type="button"
                           onClick={() => openHistoryDraft(record.id, text)}
-                          className="relative top-[0.5px] flex h-7 w-7 items-center justify-center rounded p-1.5 hover:bg-accent"
+                          disabled={reprocessing}
+                          className="relative top-[0.5px] flex h-7 w-7 items-center justify-center rounded p-1.5 hover:bg-accent disabled:opacity-50"
                           aria-label={t('record.edit')}
                         >
                           <Pencil className="h-3.5 w-3.5 text-muted-foreground" />

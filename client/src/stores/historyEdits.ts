@@ -29,9 +29,10 @@ interface HistoryDraft {
 const drafts = new Map<string, HistoryDraft>()
 const edits = new Map<string, HistoryEdit>()
 const queues = new Map<string, Promise<void>>()
+const reprocessing = new Set<string>()
 const deletedIds = new Set<string>()
 const listeners = new Set<() => void>()
-const savedListeners = new Set<(id: string, patch: SavedHistoryEdit) => void>()
+const savedListeners = new Set<(id: string, patch: Partial<HistoryRecord>) => void>()
 let unsaved: readonly HistoryEdit[] = []
 let discardRequest: readonly string[] | null = null
 
@@ -49,7 +50,7 @@ export function subscribeHistoryEdits(listener: () => void): () => void {
 }
 
 /** 確實寫進資料庫之後才呼叫，列表用它更新畫面。 */
-export function onHistoryEditSaved(listener: (id: string, patch: SavedHistoryEdit) => void): () => void {
+export function onHistoryEditSaved(listener: (id: string, patch: Partial<HistoryRecord>) => void): () => void {
   savedListeners.add(listener)
   return () => { savedListeners.delete(listener) }
 }
@@ -76,13 +77,14 @@ export function getHistoryDraft(id: string): string | undefined {
 
 /** 打開編輯框。上一次修改還在寫入時，從那份文字接著改。 */
 export function openHistoryDraft(id: string, savedText: string): void {
-  if (deletedIds.has(id) || getHistoryDraft(id) !== undefined) return
+  if (deletedIds.has(id) || reprocessing.has(id) || getHistoryDraft(id) !== undefined) return
   const base = edits.get(id)?.text ?? savedText
   drafts.set(id, { text: base, base })
   notify()
 }
 
 export function changeHistoryDraft(id: string, text: string): void {
+  if (reprocessing.has(id)) return
   const failed = getFailedHistoryEdit(id)
   const draft = drafts.get(id)
   if (failed) edits.set(id, { ...failed, text, editedAt: Date.now() })
@@ -121,6 +123,16 @@ export function cancelHistoryDraft(id: string): void {
   notify()
 }
 
+/** 同一筆記錄的寫入一律排隊。前一次失敗不影響後面的。 */
+function enqueue(id: string, write: () => Promise<void>): Promise<void> {
+  const run = (queues.get(id) ?? Promise.resolve()).then(write)
+  const tail = run.catch(() => {}).finally(() => {
+    if (queues.get(id) === tail) queues.delete(id)
+  })
+  queues.set(id, tail)
+  return run
+}
+
 /** 存一筆修改。不會拋錯，失敗時文字留著等重試。同一筆依序寫入，只有最後的內容算數。 */
 export function saveHistoryEdit(id: string, text: string, editedAt = Date.now()): Promise<void> {
   if (deletedIds.has(id)) return Promise.resolve()
@@ -128,7 +140,7 @@ export function saveHistoryEdit(id: string, text: string, editedAt = Date.now())
   edits.set(id, edit)
   notify()
 
-  const run = (queues.get(id) ?? Promise.resolve()).then(async () => {
+  return enqueue(id, async () => {
     if (edits.get(id) !== edit) return // 排隊時又改了一次，或這筆已刪除
     const patch: SavedHistoryEdit = {
       llmText: text,
@@ -150,11 +162,42 @@ export function saveHistoryEdit(id: string, text: string, editedAt = Date.now())
       notify()
     }
     for (const listener of savedListeners) listener(id, patch)
-  }).finally(() => {
-    if (queues.get(id) === run) queues.delete(id)
   })
-  queues.set(id, run)
-  return run
+}
+
+export function isHistoryReprocessing(id: string): boolean {
+  return reprocessing.has(id)
+}
+
+/**
+ * 重新辨識一筆記錄並寫入結果。寫入成功後，之前的修改不再有效，重試或失焦都不會把舊文字寫回；
+ * 辨識或寫入失敗時照樣拋錯，修改保留。
+ *
+ * 進行期間不能修改這一筆：否則辨識期間存好的新文字，會無聲地被辨識結果蓋掉。
+ * 狀態放在這裡而不是元件，離開頁面再回來仍然有效。
+ */
+export async function reprocessHistory(
+  id: string,
+  recognize: () => Promise<Partial<HistoryRecord>>,
+): Promise<void> {
+  if (reprocessing.has(id) || deletedIds.has(id)) return
+  const draft = drafts.get(id)
+  if (draft) commitHistoryDraft(id, draft.base)
+  reprocessing.add(id)
+  notify()
+  try {
+    const patch = await recognize()
+    await enqueue(id, async () => {
+      if (deletedIds.has(id)) return
+      await updateHistoryRecord(id, patch)
+      edits.delete(id)
+      notify()
+      for (const listener of savedListeners) listener(id, patch)
+    })
+  } finally {
+    reprocessing.delete(id)
+    notify()
+  }
 }
 
 export async function retryHistoryEdits(): Promise<void> {

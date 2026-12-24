@@ -35,7 +35,7 @@ import {
   getSetting,
   type HistoryRecord,
 } from '@/services/store'
-import { forgetDeletedHistoryEdit, onHistoryEditSaved } from '@/stores/historyEdits'
+import { forgetDeletedHistoryEdit, onHistoryEditSaved, reprocessHistory } from '@/stores/historyEdits'
 import type { TranslationKey } from '@/i18n'
 import { useT } from '@/i18n/useT'
 import { applyTextTransforms, restoreHotwordSpacing } from '@/services/textPostProcess'
@@ -536,7 +536,7 @@ export default function History() {
     setRecords((prev) => prev.map((r) => (r.id === id ? { ...r, favorite: nextFavorite } : r)))
   }
 
-  // [自訂] 修改確實存好才更新列表，包括離開本頁期間才存好的。
+  // [自訂] 修改與重新辨識的結果確實存好才更新列表，包括離開本頁期間才存好的。
   // 區域性更新，避免整頁重新整理丟失展開態/滾動位置
   useEffect(() => onHistoryEditSaved((id, patch) => {
     setRecords((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)))
@@ -569,10 +569,16 @@ export default function History() {
     }
   }
 
+  // [自訂] 寫入交給 stores/historyEdits，才能和手動修改排好先後。存好後由上面的監聽更新那一筆，
+  // 不重載列表：這裡的搜尋條件是開始時的，途中可能已經換過
   const handleReprocess = async (record: HistoryRecord) => {
-    if (!record.audioFilePath) return
+    const { audioFilePath } = record
+    if (!audioFilePath) return
+    await reprocessHistory(record.id, () => recognizeAgain(record.id, audioFilePath))
+  }
 
-    const bytes = await bridge.readAudioFileBytes(record.audioFilePath)
+  const recognizeAgain = async (recordId: string, audioFilePath: string): Promise<Partial<HistoryRecord>> => {
+    const bytes = await bridge.readAudioFileBytes(audioFilePath)
     // 錄音已被保留期清掉或被手動刪了。原來這裡靜默 return，按鈕轉一下就沒下文。
     if (!bytes) throw new Error(t('record.audioMissing'))
 
@@ -631,7 +637,7 @@ export default function History() {
     }
 
     // 一次重跑只建一份 AI 上下文，三條路徑共用：策略同一個函式算，結果同一條 ai.outcome。
-    const ai = await buildReprocessAiContext(record.id)
+    const ai = await buildReprocessAiContext(recordId)
 
     let result: ReprocessResult
     if (workMode === 'cloud_api') {
@@ -651,7 +657,7 @@ export default function History() {
 
     const meta = await buildReprocessMetadata(workMode, result)
 
-    await updateHistoryRecord(record.id, {
+    return {
       asrText: result.asrText,
       llmText: replacedLlm,
       asrMs: result.asrMs,
@@ -663,9 +669,7 @@ export default function History() {
       aiProvider: meta.aiProvider,
       aiModel: meta.aiModel,
       asrProvider: meta.asrProvider,
-    })
-
-    void loadRecords(debouncedKeyword, visibleCount, favoriteOnly)
+    }
   }
 
   const listState = historyListState({ loading, failed: loadFailed, keyword, favoriteOnly, historyEnabled })

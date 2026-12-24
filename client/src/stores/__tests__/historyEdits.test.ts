@@ -77,7 +77,7 @@ describe('歷史修改的暫存', () => {
 
     const write = heldWrite()
     const retry = edits.saveHistoryEdit('a', '甲又改了')
-    await Promise.resolve()
+    await settle()
     expect(edits.getHistoryEdit('a')?.status).toBe('saving')
     expect(edits.getUnsavedHistoryEdits().map((edit) => edit.text)).toEqual(['甲又改了'])
     write.finish()
@@ -260,6 +260,120 @@ describe('捨棄的確認', () => {
     await failedEdit('b', '乙')
     edits.discardHistoryEdits(edits.getHistoryDiscardRequest()!)
     expect(edits.getUnsavedHistoryEdits().map((edit) => edit.text)).toEqual(['乙'])
+  })
+})
+
+describe('重新辨識', () => {
+  const result = { asrText: '新辨識', llmText: '新辨識' }
+
+  /** 由測試決定何時辨識完。 */
+  function heldRecognition() {
+    let finish!: () => void
+    let fail!: () => void
+    const recognized = new Promise<typeof result>((resolve, reject) => {
+      finish = () => resolve(result)
+      fail = () => reject(new Error('model crashed'))
+    })
+    return { recognize: () => recognized, finish, fail }
+  }
+
+  it('成功後，之前沒存進去的修改不再寫回', async () => {
+    await failedEdit('a', '舊修改')
+    await edits.reprocessHistory('a', async () => result)
+    expect(edits.getHistoryDraft('a')).toBeUndefined()
+    expect(edits.getUnsavedHistoryEdits()).toHaveLength(0)
+    await edits.retryHistoryEdits()
+    edits.submitHistoryDraft('a', '新辨識')
+    edits.commitHistoryDraft('a', '新辨識')
+    await settle()
+    expect(update.mock.calls).toEqual([['a', result]])
+    expect(onSaved).toHaveBeenLastCalledWith('a', result)
+  })
+
+  it.each(['成功', '失敗'])('之前的修改還在寫入，那次%s都以辨識結果為準', async (outcome) => {
+    const write = heldWrite()
+    void edits.saveHistoryEdit('a', '舊修改')
+    await settle()
+    const done = edits.reprocessHistory('a', async () => result)
+    await settle()
+    expect(update).toHaveBeenCalledTimes(1) // 等前一次寫完
+    if (outcome === '成功') write.finish()
+    else write.fail()
+    await done
+    expect(update).toHaveBeenLastCalledWith('a', result)
+    expect(edits.getHistoryEdit('a')).toBeUndefined()
+  })
+
+  it('結果寫入期間才按重試，排在後面的舊文字不會寫回', async () => {
+    await failedEdit('a', '舊修改')
+    const write = heldWrite()
+    const done = edits.reprocessHistory('a', async () => result)
+    await settle()
+    const retry = edits.retryHistoryEdits()
+    write.finish()
+    await Promise.all([done, retry])
+    expect(update.mock.calls).toEqual([['a', result]])
+    expect(edits.getUnsavedHistoryEdits()).toHaveLength(0)
+  })
+
+  it('辨識失敗或結果寫不進去，修改都保留，之後仍可重試', async () => {
+    await failedEdit('a', '舊修改')
+    const recognition = heldRecognition()
+    const failed = edits.reprocessHistory('a', recognition.recognize)
+    recognition.fail()
+    await expect(failed).rejects.toThrow('model crashed')
+    expect(edits.getHistoryDraft('a')).toBe('舊修改')
+
+    update.mockRejectedValueOnce(new Error('disk full'))
+    await expect(edits.reprocessHistory('a', async () => result)).rejects.toThrow('disk full')
+    expect(edits.getHistoryDraft('a')).toBe('舊修改')
+    expect(edits.isHistoryReprocessing('a')).toBe(false)
+
+    await edits.retryHistoryEdits()
+    expect(update).toHaveBeenLastCalledWith('a', expect.objectContaining({ llmText: '舊修改' }))
+    expect(edits.getUnsavedHistoryEdits()).toHaveLength(0)
+  })
+
+  it('進行期間不能打字、開編輯框或重複執行，其他記錄不受影響', async () => {
+    await failedEdit('a', '舊修改')
+    const recognition = heldRecognition()
+    const done = edits.reprocessHistory('a', recognition.recognize)
+    expect(edits.isHistoryReprocessing('a')).toBe(true)
+    edits.changeHistoryDraft('a', '辨識期間打的字')
+    expect(edits.getHistoryDraft('a')).toBe('舊修改')
+    const again = vi.fn(async () => result)
+    await edits.reprocessHistory('a', again)
+    expect(again).not.toHaveBeenCalled()
+
+    const other = heldRecognition()
+    const otherDone = edits.reprocessHistory('b', other.recognize)
+    edits.openHistoryDraft('b', '原文')
+    expect(edits.getHistoryDraft('b')).toBeUndefined()
+    edits.openHistoryDraft('c', '原文')
+    expect(edits.getHistoryDraft('c')).toBe('原文')
+
+    recognition.finish()
+    other.finish()
+    await Promise.all([done, otherDone])
+    edits.openHistoryDraft('a', '新辨識')
+    expect(edits.getHistoryDraft('a')).toBe('新辨識')
+  })
+
+  it('還開著的編輯框先存，再寫入辨識結果', async () => {
+    edits.openHistoryDraft('a', '原文')
+    edits.changeHistoryDraft('a', '開始前打的字')
+    await edits.reprocessHistory('a', async () => result)
+    expect(update.mock.calls.map((call) => call[1].llmText)).toEqual(['開始前打的字', '新辨識'])
+    expect(edits.getHistoryDraft('a')).toBeUndefined()
+  })
+
+  it('期間刪除了記錄就不寫入', async () => {
+    const recognition = heldRecognition()
+    const done = edits.reprocessHistory('a', recognition.recognize)
+    edits.forgetDeletedHistoryEdit('a')
+    recognition.finish()
+    await done
+    expect(update).not.toHaveBeenCalled()
   })
 })
 

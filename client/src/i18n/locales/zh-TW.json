@@ -427,6 +427,7 @@
   "record.noSpeech": "無有效聲音",
   "record.editHint": "改完點選其他地方即自動儲存 · Esc 取消",
   "record.editHintUnsaved": "按「重試」才會存入 · Esc 捨棄",
+  "record.editLocked": "重新辨識中，完成後才能修改",
   "record.edited": "已編輯",
   "record.copy": "拷貝",
   "record.copyText": "拷貝文字",

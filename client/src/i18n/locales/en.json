@@ -427,6 +427,7 @@
   "record.noSpeech": "No speech detected",
   "record.editHint": "Click anywhere else to save · Esc to cancel",
   "record.editHintUnsaved": "Choose Retry to save · Esc to discard",
+  "record.editLocked": "Transcribing again. You can edit once this finishes.",
   "record.edited": "Edited",
   "record.copy": "Copy",
   "record.copyText": "Copy text",
