@@ -425,14 +425,14 @@ export default function DiagnosticsReportPanel({ embedded = false }: Diagnostics
 
             {(errorMessage || !imageValidation.valid) && (
               <div className="flex items-start gap-2 rounded-md bg-destructive/10 p-3 text-sm">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive-strong" />
                 <div className="text-destructive-strong">{errorMessage || imageValidation.errors[0]}</div>
               </div>
             )}
 
             {status === 'success' && (
               <div className="flex items-start gap-2 rounded-md bg-success/10 p-3 text-sm">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success-strong" />
                 <div>
                   <div className="font-medium text-success-strong">{t('diagnosticsReport.sent')}</div>
                   <div className="mt-1 text-xs text-success-strong">{t('diagnosticsReport.ticket', { id: ticketId })}</div>
@@ -442,7 +442,7 @@ export default function DiagnosticsReportPanel({ embedded = false }: Diagnostics
 
             {status === 'download_success' && (
               <div className="flex items-start gap-2 rounded-md bg-success/10 p-3 text-sm">
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success-strong" />
                 <div>
                   <div className="font-medium text-success-strong">{t('diagnosticsReport.saved')}</div>
                   <div className="mt-1 text-xs text-success-strong">{t('diagnosticsReport.sendToSupport')}</div>

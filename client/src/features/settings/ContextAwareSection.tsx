@@ -108,7 +108,7 @@ export default function ContextAwareSection() {
                 >
                   <Info
                     aria-label={t('settings.contextAware.infoAria')}
-                    className="h-3.5 w-3.5 shrink-0 cursor-help text-muted-foreground/50 transition-colors hover:text-muted-foreground"
+                    className="h-3.5 w-3.5 shrink-0 cursor-help text-muted-foreground transition-colors hover:text-foreground"
                   />
                 </Tooltip>
               </div>

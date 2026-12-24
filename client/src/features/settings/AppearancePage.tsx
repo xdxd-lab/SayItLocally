@@ -447,7 +447,7 @@ export default function AppearancePage() {
                         content={`${t('appearance.streamingHelp')}
 ${t('appearance.streamingSetupNote')}`}
                       >
-                        <Info className="h-3.5 w-3.5 shrink-0 cursor-help text-muted-foreground/50 transition-colors hover:text-muted-foreground" />
+                        <Info className="h-3.5 w-3.5 shrink-0 cursor-help text-muted-foreground transition-colors hover:text-foreground" />
                       </Tooltip>
                     </div>
                     <p className="text-xs text-muted-foreground">

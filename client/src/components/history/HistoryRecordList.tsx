@@ -295,7 +295,7 @@ function HistoryItem({
                   // 編輯過的記錄：在正文末尾內聯一個小鉛筆圖示（hover 提示「已編輯」），不佔額外行、不混入正文文本
                   const editedMark = record.manualEditedAt ? (
                     <Tooltip content={t('record.edited')}>
-                      <Pencil className="ml-1 inline-block h-3 w-3 translate-y-[1px] text-muted-foreground/40" />
+                      <Pencil className="ml-1 inline-block h-3 w-3 translate-y-[1px] text-muted-foreground" />
                     </Tooltip>
                   ) : null
                   if (text.includes('\n')) {
@@ -333,7 +333,7 @@ function HistoryItem({
                   aria-label={t('record.copy')}
                 >
                   {copied ? (
-                    <SuccessCheck className="h-3.5 w-3.5 text-success" />
+                    <SuccessCheck className="h-3.5 w-3.5 text-success-strong" />
                   ) : (
                     <Copy className="h-3.5 w-3.5 text-muted-foreground" />
                   )}
@@ -348,7 +348,7 @@ function HistoryItem({
                   className="rounded p-1 hover:bg-accent"
                   aria-label={record.favorite ? t('record.unfavorite') : t('record.favorite')}
                 >
-                  <Star className={`h-3.5 w-3.5 ${record.favorite ? 'fill-amber-400 text-amber-500' : 'text-muted-foreground'}`} />
+                  <Star className={`h-3.5 w-3.5 ${record.favorite ? 'fill-current text-warning-strong' : 'text-muted-foreground'}`} />
                 </button>
               </Tooltip>
             )}
@@ -376,7 +376,7 @@ function HistoryItem({
                 className="rounded p-1 hover:bg-accent"
                 aria-label={t('record.delete')}
               >
-                <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                <Trash2 className="h-3.5 w-3.5 text-destructive-strong" />
               </button>
             </Tooltip>
           </div>
@@ -485,9 +485,9 @@ function HistoryItem({
                           {downloading ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
                           ) : downloadStatus === 'ok' ? (
-                            <SuccessCheck className="h-3.5 w-3.5 text-success" />
+                            <SuccessCheck className="h-3.5 w-3.5 text-success-strong" />
                           ) : downloadStatus === 'fail' ? (
-                            <X className="h-3.5 w-3.5 text-destructive" />
+                            <X className="h-3.5 w-3.5 text-destructive-strong" />
                           ) : (
                             <Download className="h-3.5 w-3.5 text-muted-foreground" />
                           )}
@@ -502,7 +502,7 @@ function HistoryItem({
                           className="relative top-[0.5px] flex h-7 w-7 items-center justify-center rounded p-1.5 hover:bg-accent"
                           aria-label={asrCorrectionSubmitted ? t('asrCorrection.entrySubmitted') : t('asrCorrection.entry')}
                         >
-                          <SpellCheck className={`h-3.5 w-3.5 ${asrCorrectionSubmitted ? 'text-success' : 'text-muted-foreground'}`} />
+                          <SpellCheck className={`h-3.5 w-3.5 ${asrCorrectionSubmitted ? 'text-success-strong' : 'text-muted-foreground'}`} />
                         </button>
                       </Tooltip>
                     )}

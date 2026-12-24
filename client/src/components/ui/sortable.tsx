@@ -108,10 +108,9 @@ export function DragHandle({
       role="button"
       tabIndex={0}
       className={cn(
-        // 平時常顯一個很淡的手柄：完全透明時，行首那塊空白看著像排版沒對齊
-        'shrink-0 cursor-grab select-none rounded p-1 text-muted-foreground/30 transition-colors',
-        'group-hover:text-muted-foreground/60 hover:bg-accent hover:text-foreground',
-        'focus-visible:text-muted-foreground active:cursor-grabbing',
+        // [自訂] 手柄可操作，平時就要看得清楚（對比至少 3:1），所以不用半透明
+        'shrink-0 cursor-grab select-none rounded p-1 text-muted-foreground transition-colors',
+        'hover:bg-accent hover:text-foreground active:cursor-grabbing',
         className,
       )}
       {...rest}

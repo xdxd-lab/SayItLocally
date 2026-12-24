@@ -48,12 +48,12 @@ export interface ThemeVars {
   // 每種狀態有三個變數，用途不同，別混用：
   //   --xxx              色塊本體（圓點、進度條填充、10% 淡底）
   //   --xxx-foreground   壓在色塊本體上的文字
-  //   --xxx-strong       直接畫在頁面/卡片底色上的**文字**顏色
+  //   --xxx-strong       直接畫在頁面/卡片底色上的**文字**與**圖示**顏色
   //
   // 為什麼要有 -strong：--success/--warning/--info 這類中等明度的彩色在淺色主題的
   // 白底上對比度只有 2~3.3:1，遠低於正文 4.5:1 的要求（`text-warning` 那句
   // 「模型尚未下載」曾經是全卡最不可讀的一行）。-strong 是同色相壓暗/提亮到達標
-  // 的版本，只用於文字與描邊。
+  // 的版本，只用於文字、圖示與描邊。
   '--success': string
   '--success-foreground': string
   '--success-strong': string

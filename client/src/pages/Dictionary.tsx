@@ -67,7 +67,7 @@ function WordChips({
             {word}
             <button
               onClick={() => onRemove(word)}
-              className="rounded-full p-0.5 transition-colors hover:bg-destructive/10 hover:text-destructive"
+              className="rounded-full p-0.5 transition-colors hover:bg-destructive/10 hover:text-destructive-strong"
               aria-label={t('dict.deleteWord', { word })}
             >
               <X className="h-2.5 w-2.5 text-muted-foreground" />
@@ -387,7 +387,7 @@ function HotwordSupportTable({ onClose }: { onClose: () => void }) {
   )
   const stateClass = (state: HotwordUiState) => state === 'sent'
     ? 'text-foreground'
-    : state === 'not_sent' ? 'text-amber-500' : 'text-muted-foreground'
+    : state === 'not_sent' ? 'text-warning-strong' : 'text-muted-foreground'
 
   /** 這一行的「熱詞」列怎麼寫：兩條路徑結論不同的那幾家必須分開說。 */
   const renderState = (row: SupportRow) => {
@@ -435,13 +435,13 @@ function HotwordSupportTable({ onClose }: { onClose: () => void }) {
       </p>
 
       {failed && (
-        <p className="mt-4 text-xs text-amber-500">{t('dict.table.unavailable')}</p>
+        <p className="mt-4 text-xs text-warning-strong">{t('dict.table.unavailable')}</p>
       )}
 
       {rows && (
         <table className="mt-3 w-full border-collapse text-xs">
           <thead>
-            <tr className="text-left text-muted-foreground/70">
+            <tr className="text-left text-muted-foreground">
               <th className="pb-1.5 pr-3 font-normal">{t('dict.tableModel')}</th>
               <th className="pb-1.5 pr-3 font-normal">{t('dict.tableHotword')}</th>
               <th className="pb-1.5 font-normal">{t('dict.tableNote')}</th>
@@ -642,7 +642,7 @@ export default function Dictionary() {
                 </p>
               }
             >
-              <Info role="img" aria-label={t('settings.helpAria', { label: t('nav.hotwords') })} className="h-3.5 w-3.5 shrink-0 cursor-help text-muted-foreground/50 transition-colors hover:text-muted-foreground" />
+              <Info role="img" aria-label={t('settings.helpAria', { label: t('nav.hotwords') })} className="h-3.5 w-3.5 shrink-0 cursor-help text-muted-foreground transition-colors hover:text-foreground" />
             </Tooltip>
           </p>
 
@@ -661,7 +661,7 @@ export default function Dictionary() {
               <button
                 type="button"
                 onClick={() => setWarnDismissed(true)}
-                className="shrink-0 rounded p-0.5 text-amber-500/70 transition-colors hover:bg-amber-500/10 hover:text-amber-500"
+                className="shrink-0 rounded p-0.5 text-warning-strong transition-colors hover:bg-warning/10"
                 aria-label={t('dict.dismissHint')}
               >
                 <X className="h-3 w-3" />
@@ -736,7 +736,7 @@ export default function Dictionary() {
                             <button
                               type="button"
                               onClick={(event) => { event.currentTarget.focus(); setPendingTheme({ id: theme.id, name: theme.name }) }}
-                              className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                              className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive-strong"
                               aria-label={t('dict.deleteTheme', { name: theme.name })}
                             >
                               <Trash2 className="h-3.5 w-3.5" />

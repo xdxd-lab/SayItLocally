@@ -33,7 +33,7 @@ export default function CopyButton({ text, className = '' }: CopyButtonProps) {
         aria-label={t('record.copy')}
       >
         {copied ? (
-          <SuccessCheck className="h-4 w-4 text-success" />
+          <SuccessCheck className="h-4 w-4 text-success-strong" />
         ) : (
           <Copy className="h-4 w-4" />
         )}

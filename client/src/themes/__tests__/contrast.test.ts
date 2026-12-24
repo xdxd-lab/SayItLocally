@@ -1,5 +1,5 @@
 // @ts-expect-error 本專案沒裝 @types/node；Vitest 會把 .css?raw 換成空字串，只能直接讀檔
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import claude from '../claude'
 import dark from '../dark'
@@ -111,6 +111,109 @@ describe.each([light, dark, claude])('主題 $id 的淡底與滑過狀態', ({ v
     expect(contrast(color('muted-foreground'), mix(color('destructive'), card, 0.05))).toBeGreaterThanOrEqual(4.5)
     expect(contrast(color('muted-foreground'), mix(color('warning'), card, 0.1))).toBeGreaterThanOrEqual(4.5)
   })
+})
+
+/**
+ * 有意義或可操作的圖示：WCAG 1.4.11 要求 3:1。
+ * 圖示按鈕滑過時底色是整片 accent，不是文字會遇到的 50%，所以另外算。
+ */
+const STATUS = ['success', 'warning', 'destructive', 'info'] as const
+const ICONS = ['foreground', 'muted-foreground', 'primary', ...STATUS.map((name) => `${name}-strong`)]
+const SIDEBAR_ICONS = ['sidebar-text', 'sidebar-text-active', 'success-strong', 'warning-strong', 'destructive-strong', 'muted-foreground']
+
+describe.each([light, dark, claude, teal, tealDark])('主題 $id 的圖示對比', ({ vars }) => {
+  const color = (name: string) => toRgb(vars[`--${name}` as keyof typeof vars] as string)
+  const card = color('card')
+  const hoveredCard = mix(color('accent'), card, 0.5)
+  const surfaces: Array<[string, Rgb]> = [
+    ['頁面', color('background')],
+    ['卡片', card],
+    ['滑過的卡片', hoveredCard],
+    ['選中的卡片', mix(color('primary'), card, 0.05)],
+    ['滑過的按鈕', color('accent')],
+    ['灰底', color('muted')],
+    ['淡灰區塊', mix(color('muted'), card, 0.3)],
+  ]
+  const tooFaint = (icon: string, on: Array<[string, Rgb]>) => on
+    .map(([name, base]) => [name, contrast(color(icon), base)] as const)
+    .filter(([, ratio]) => ratio < 3)
+
+  it.each(ICONS)('%s 在各種底色上至少 3:1', (icon) => {
+    expect(tooFaint(icon, surfaces)).toEqual([])
+  })
+
+  it.each(STATUS)('%s-strong 在同色淡底上至少 3:1', (name) => {
+    expect(tooFaint(`${name}-strong`, surfaces.map(([label, base]) => [label, mix(color(name), base, 0.1)]))).toEqual([])
+  })
+
+  it.each(SIDEBAR_ICONS)('%s 在側邊欄上至少 3:1', (icon) => {
+    expect(tooFaint(icon, ['sidebar-bg', 'sidebar-item-hover-bg', 'sidebar-item-active-bg'].map((name) => [name, color(name)]))).toEqual([])
+  })
+})
+
+it('懸浮視窗的圖示在它固定的深色底上至少 3:1', () => {
+  const base = toRgb('240 4.3% 4.5%') // #0b0b0c
+  const white: Rgb = [1, 1, 1]
+  const button = mix(white, base, 0.05)
+  expect(contrast(mix(white, button, 0.6), button)).toBeGreaterThanOrEqual(3)
+  expect(contrast(toRgb('0 90.6% 70.8%'), base)).toBeGreaterThanOrEqual(3) // red-400
+})
+
+/**
+ * 上面只算顏色。這一項看元件真的用了哪些：半透明的灰、沒有 -strong 的狀態色與固定色票，
+ * 至少在一個主題上不到 3:1，只能用在下列已確認的地方。從進入點順著 import 找，
+ * 停用而沒有掛載的元件不算；重新掛載時會自動納入。
+ */
+const FAINT = /(?:[\w-]+:)*(?:text|fill)-(?:(?:success|warning|destructive|info)(?![\w-])|muted-foreground\/\d+|(?:amber|yellow|orange|red|rose|green|emerald|blue|sky)-\d+(?:\/\d+)?)/g
+const ACCEPTED: Record<string, string[]> = {
+  // 裝飾：旁邊的文字說的是同一件事
+  'components/WelcomeGuide.tsx': ['text-amber-500', 'text-blue-500', 'text-emerald-500'],
+  'components/history/HistoryRecordList.tsx': ['text-muted-foreground/40'],
+  'features/settings/ConfigTransferDialogs.tsx': ['text-muted-foreground/60'],
+  // 停用狀態
+  'features/settings/AIProofreadToggle.tsx': ['text-muted-foreground/50'],
+  // 平時不顯示，滑過或取得焦點才出現，那時是不透明的
+  'components/TextReplacementSection.tsx': ['text-muted-foreground/0'],
+  // 差異標示的文字，不是圖示；淺色與深色主題各有一組。入口已停用
+  'components/history/AsrDiffPreview.tsx': ['dark:text-emerald-200', 'dark:text-red-200', 'text-emerald-900', 'text-red-900'],
+}
+
+function mountedSources(): Map<string, string> {
+  const seen = new Map<string, string>()
+  const visit = (path: string) => {
+    if (seen.has(path)) return
+    const code = (readFileSync(path, 'utf8') as string).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+    seen.set(path, code)
+    for (const [, target] of code.matchAll(/(?:from|import)\s*\(?\s*'([^']+)'/g)) {
+      const base = target.startsWith('@/') ? `src/${target.slice(2)}` : target.startsWith('.') ? `${path.slice(0, path.lastIndexOf('/'))}/${target}` : ''
+      const parts: string[] = []
+      for (const part of base.split('/')) {
+        if (part === '..') parts.pop()
+        else if (part !== '.') parts.push(part)
+      }
+      const file = ['.tsx', '.ts', '/index.ts', '/index.tsx'].map((end) => parts.join('/') + end).find((name) => base && existsSync(name))
+      if (file) visit(file)
+    }
+  }
+  visit('src/main.tsx')
+  visit('src/overlay/main.tsx')
+  return seen
+}
+
+it('掛載的元件沒有用到對比不足的圖示顏色', () => {
+  const sources = mountedSources()
+  expect(sources.has('src/components/history/HistoryRecordList.tsx')).toBe(true)
+  const found = Object.fromEntries([...sources]
+    .filter(([path]) => path.endsWith('.tsx') && !path.startsWith('src/overlay/'))
+    .map(([path, code]) => [path.slice(4), [...new Set(code.match(FAINT) ?? [])].sort()] as const)
+    .filter(([, classes]) => classes.length > 0))
+  expect(found).toEqual(ACCEPTED)
+})
+
+it('收藏與模型未就緒都換了形狀，不只靠顏色分辨', () => {
+  const uses = (path: string, code: string) => (readFileSync(path, 'utf8') as string).includes(code)
+  expect(uses('src/components/history/HistoryRecordList.tsx', "record.favorite ? 'fill-current text-warning-strong' : 'text-muted-foreground'")).toBe(true)
+  expect(uses('src/components/Sidebar.tsx', "const Icon = notReady ? AlertTriangle : mode === 'local' ? Cpu : Cloud")).toBe(true)
 })
 
 it('對比算法符合已知值', () => {

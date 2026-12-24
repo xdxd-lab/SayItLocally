@@ -262,7 +262,7 @@ const linkClass = 'inline-flex items-center gap-1 text-xs text-primary underline
 const SHOW_CLOUD_CONSOLE_LINKS = false
 
 const cardIconButtonClass = 'pointer-events-auto rounded p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40'
-const helpIconClass = 'h-3.5 w-3.5 shrink-0 cursor-help text-muted-foreground/50 transition-colors hover:text-muted-foreground'
+const helpIconClass = 'h-3.5 w-3.5 shrink-0 cursor-help text-muted-foreground transition-colors hover:text-foreground'
 
 export default function AIProviderSection() {
   useT()
