@@ -1020,6 +1020,125 @@ describe('[自訂] 本機即時字幕', () => {
   })
 })
 
+describe('[自訂] 本機處理超過 2 分鐘，Esc 仍可取消', () => {
+  const MODEL = 'sensevoice-small-gguf'
+  /** 與 keyboard/mod.rs 的 set_escape_action_mode 相同：每次設定都從頭計時，過期就當作沒有接管。 */
+  const NATIVE_TTL_MS: Record<string, number> = {
+    cancel_recording: 11 * 60_000, cancel_processing: 2 * 60_000, dismiss_fallback: 30_000, abandon_late_result: 60_000,
+  }
+  let native = { mode: 'off', token: 0, until: 0 }
+  let log: Array<[string, number]> = []
+  let recognize: (text: string) => void
+  let fail: (error: Error) => void
+
+  beforeEach(() => {
+    log = []
+    native = { mode: 'off', token: 0, until: 0 }
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
+    vi.stubGlobal('window', globalThis)
+    vi.mocked(bridge.setEscapeActionMode).mockImplementation(async (mode, token = 0) => {
+      log.push([mode, token])
+      native = { mode, token, until: Date.now() + (NATIVE_TTL_MS[mode] ?? 0) }
+    })
+    vi.mocked(invoke).mockImplementation(async (command: string) => {
+      if (command === 'list_downloaded_models') return [{ id: MODEL, complete: true }]
+      if (command === 'local_stream_open') return 7
+      if (command === 'local_stream_feed') return true
+      if (command === 'local_stream_finish') return new Promise(() => {})
+      return undefined
+    })
+    vi.mocked(bridge.localTranscribeRaw).mockImplementation(() => new Promise((resolve, reject) => {
+      recognize = (text) => resolve({ text, elapsed_ms: 5 } as never)
+      fail = reject
+    }))
+    real.provider = new LocalProvider()
+  })
+  afterEach(() => {
+    real.provider = null
+    vi.unstubAllGlobals()
+    vi.mocked(invoke).mockReset().mockResolvedValue(undefined)
+    vi.mocked(bridge.setEscapeActionMode).mockReset().mockResolvedValue(undefined)
+    vi.mocked(bridge.localTranscribeRaw).mockReset().mockResolvedValue({ text: '整段辨識', elapsed_ms: 5 } as never)
+  })
+
+  const active = () => (Date.now() <= native.until ? native.mode : 'off')
+  /** 與原生端相同：接管還有效才送出事件。 */
+  const pressEsc = () => {
+    if (active() !== 'off') emit('escape', { mode: native.mode, token: native.token })
+  }
+  /** 錄滿 5 分鐘，處理時限是 135 秒；開了字幕再加 20 秒。 */
+  async function processLongRecording(localCaptionsEnabled = false) {
+    h.state.settings = { historyEnabled: true, audioRetentionEnabled: true, 'localAsr.modelId': MODEL, localCaptionsEnabled }
+    await startedOrchestrator()
+    await recordAndRelease(300)
+    expect(orch.getState()).toBe('processing')
+    log = []
+  }
+
+  it.each([[false, 134_000], [true, 154_000]])('快到處理時限時按 Esc（字幕 %s，%i 毫秒）：取消，之後不再接管', async (captions, waited) => {
+    await processLongRecording(captions)
+    await vi.advanceTimersByTimeAsync(waited)
+    expect(active()).toBe('cancel_processing')
+    pressEsc()
+    await flush(60)
+    expect(orch.getState()).toBe('idle')
+    expect(active()).toBe('off')
+    log = []
+    recognize('不要貼上')
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(bridge.pasteText).not.toHaveBeenCalled()
+    expect(store.history).toHaveLength(0)
+    // 只剩「已取消」收起時的解除
+    expect(log.filter(([mode]) => mode !== 'off')).toEqual([])
+    expect(active()).toBe('off')
+  })
+
+  it('辨識完成：貼上前就解除，之後不再續期', async () => {
+    await processLongRecording()
+    await vi.advanceTimersByTimeAsync(130_000)
+    let whilePasting = ''
+    vi.mocked(bridge.pasteText).mockImplementationOnce(async () => {
+      whilePasting = active()
+      return h.state.pasteResult as never
+    })
+    recognize('長錄音')
+    await flush(60)
+    expect(bridge.pasteText).toHaveBeenCalledTimes(1)
+    expect(whilePasting).toBe('off')
+    log = []
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(log).toEqual([])
+    expect(active()).toBe('off')
+  })
+
+  it.each([
+    ['逾時後等遲到結果', 'abandon_late_result', () => vi.advanceTimersByTimeAsync(135_500)],
+    ['辨識失敗的卡片', 'dismiss_fallback', async () => { fail(new Error('engine crashed')); await flush(60) }],
+  ])('%s：Esc 換成新的用途，續期不會蓋回來', async (_name, mode, leave) => {
+    await processLongRecording()
+    await leave()
+    expect(active()).toBe(mode)
+    log = []
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(log.map(([used]) => used)).not.toContain('cancel_processing')
+  })
+
+  it('取消後馬上錄下一次：續期不會蓋掉新的 token', async () => {
+    await processLongRecording()
+    await vi.advanceTimersByTimeAsync(125_000)
+    const previous = native.token
+    pressEsc()
+    await flush(60)
+    emit('ptt-down')
+    await flush()
+    expect(orch.getState()).toBe('recording')
+    log = []
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(log).toEqual([])
+    expect([native.mode, native.token]).toEqual(['cancel_recording', previous + 1])
+  })
+})
+
 describe('[自訂] 開始錄音時模型還在載入', () => {
   const MODEL = 'sensevoice-small-gguf'
   let finishLoading: () => void

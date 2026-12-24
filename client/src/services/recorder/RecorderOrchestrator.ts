@@ -2097,7 +2097,10 @@ export class RecorderOrchestrator {
       // peakAmplitude=0 且 silenceRatio=1 → 麥克風送來的是純靜音，與 ASR/網路無關。
       audioStats,
     })
-    this.overlayService.showThinking(audioDur, runId, { ai: aiPolicy.allowCall })
+    this.overlayService.showThinking(audioDur, runId, {
+      ai: aiPolicy.allowCall,
+      cancelable: () => this.state === 'processing' && this.run.processingCancelable && this.isRunCurrent(runId),
+    })
     let insertionExtensions = 0
     const onProcessingTimeout = () => {
       if (this.state !== 'processing' || !this.isRunCurrent(runId)) return
