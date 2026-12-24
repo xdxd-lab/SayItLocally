@@ -1785,6 +1785,12 @@ export class RecorderOrchestrator {
       if (!started) {
         throw new Error('sendStart failed')
       }
+      // [自訂] 麥克風比 provider 早開：閒置卸載後要先載回模型，可能等上幾秒。那段聲音會進存檔，
+      // 但 start 之前送出的 provider 不收，所以在這裡依序補送。從 start 到補完之間沒有 await，
+      // 新的聲音插不進來，不會重複、漏掉或亂序。
+      if (this.provider.mode === 'local') {
+        for (const chunk of this.run.recordedChunks) this.provider.sendAudio(chunk)
+      }
       addRuntimeEvent('info', 'recorder', 'Start sent; audio capture beginning')
 
       // Audio capture is now active — transition to recording state and show audio bars

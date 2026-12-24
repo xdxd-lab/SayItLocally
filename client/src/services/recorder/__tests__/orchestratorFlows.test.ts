@@ -72,6 +72,8 @@ vi.mock('../../bridge', () => {
     onCardDismissed: h.on('card-dismissed'),
     onCardHotkey: h.on('card-hotkey'),
     notifyCardDismissed: fn(),
+    framedBody: vi.fn((meta: unknown, audio: Uint8Array) => ({ meta, audio })),
+    localTranscribeRaw: vi.fn(async () => ({ text: '整段辨識', elapsed_ms: 5 })),
   }
 })
 
@@ -108,8 +110,10 @@ const provider = vi.hoisted(() => ({
   isReady: vi.fn(),
 }))
 
+/** 設了就改用它，讓測試走真的 LocalProvider。 */
+const real = vi.hoisted(() => ({ provider: null as unknown }))
 vi.mock('../../transcription', () => ({
-  getProvider: () => provider,
+  getProvider: () => real.provider ?? provider,
   MID_SESSION_DISCONNECT_ERROR: 'mid_session_disconnect',
 }))
 vi.mock('../../transcription/serverAiSource', () => ({ getRuntimeServerAiSource: () => 'managed' }))
@@ -132,7 +136,13 @@ vi.mock('../../store', async (importOriginal) => ({
   getActivePresetId: vi.fn(async () => 'intent'),
   setActivePresetId: vi.fn(async () => {}),
 }))
-vi.mock('../../debugLog', () => ({ addRuntimeEvent: vi.fn() }))
+vi.mock('../../debugLog', () => ({
+  addRuntimeEvent: vi.fn(),
+  AI_LOG_SOURCE: 'ai',
+  AI_EVENT_REQUEST: 'ai.request',
+  AI_EVENT_OUTCOME: 'ai.outcome',
+}))
+vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn(), listen: vi.fn(async () => () => {}) }))
 vi.mock('../../audioFileService', () => ({
   saveRecordingAudio: vi.fn(async (id: string) => `C:/audio/${id}.wav`),
 }))
@@ -152,10 +162,12 @@ vi.mock('../../personalization/store', async () => ({
 vi.mock('../../../stores/activePreset', () => ({ setActivePresetKnown: vi.fn() }))
 vi.mock('@/i18n', () => ({ t: (key: string) => key, getLocale: () => 'zh-TW' }))
 
+import { invoke } from '@tauri-apps/api/core'
 import * as bridge from '../../bridge'
 import { startCapture } from '../../audio'
 import { addRuntimeEvent } from '../../debugLog'
 import { saveRecordingAudio } from '../../audioFileService'
+import { LocalProvider } from '../../transcription/LocalProvider'
 import { RecorderOrchestrator } from '../RecorderOrchestrator'
 
 /** 本機模式處理 2 秒錄音最多等這麼久。 */
@@ -940,5 +952,216 @@ describe('[自訂] 本機即時字幕', () => {
     await flush()
     expect(orch.getState()).toBe('processing')
     expect(provider.stop).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('[自訂] 開始錄音時模型還在載入', () => {
+  const MODEL = 'sensevoice-small-gguf'
+  let finishLoading: () => void
+  let failLoading: (reason: Error) => void
+  let loading: Promise<void>
+
+  beforeEach(async () => {
+    loading = Promise.resolve()
+    vi.mocked(bridge.localTranscribeRaw).mockClear()
+    vi.mocked(invoke).mockClear()
+    vi.mocked(invoke).mockImplementation(async (command: string) => {
+      if (command === 'list_downloaded_models') return [{ id: MODEL, complete: true }]
+      if (command === 'preload_local_model') return loading
+      if (command === 'local_stream_open') return 7
+      if (command === 'local_stream_feed') return true
+      if (command === 'local_stream_finish') return { text: '字幕的最終結果', elapsed_ms: 5 }
+      return undefined
+    })
+    real.provider = new LocalProvider()
+  })
+
+  afterEach(() => {
+    real.provider = null
+    vi.mocked(invoke).mockReset().mockResolvedValue(undefined)
+  })
+
+  async function ready(settings: Record<string, unknown> = {}) {
+    h.state.settings = { historyEnabled: true, audioRetentionEnabled: true, 'localAsr.modelId': MODEL, ...settings }
+    await startedOrchestrator()
+    vi.mocked(invoke).mockClear()
+  }
+
+  /** 按下快捷鍵，停在載入模型。麥克風已經開了。 */
+  async function pressWhileLoading() {
+    loading = new Promise((resolve, reject) => { finishLoading = resolve; failLoading = reject })
+    emit('ptt-down')
+    await flush()
+    expect(calls('preload_local_model')).toHaveLength(1)
+    expect(lastPresented()).toBe('waiting')
+    expect(h.state.data).not.toBeNull()
+  }
+
+  async function loaded() {
+    finishLoading()
+    await flush()
+  }
+
+  async function release() {
+    emit('ptt-up')
+    await flush(60)
+  }
+
+  const calls = (command: string) => vi.mocked(invoke).mock.calls.filter(([name]) => name === command)
+  const join = (chunks: ArrayBuffer[]) => new Int16Array(chunks.flatMap((chunk) => [...new Int16Array(chunk)]))
+  const samplesOf = (pcm: Uint8Array) => new Int16Array(pcm.slice().buffer)
+  const recognized = () => vi.mocked(bridge.localTranscribeRaw).mock.calls.map(([pcm]) => samplesOf(pcm))
+  const archived = () => vi.mocked(saveRecordingAudio).mock.calls.map(([, chunks]) => join(chunks))
+  /** 各段的音量不同，用取樣的絕對值看出是哪一段、有多長、順序對不對。 */
+  const segments = (samples: Int16Array) => {
+    const out: Array<[number, number]> = []
+    for (const sample of samples) {
+      const level = Math.abs(sample)
+      const last = out[out.length - 1]
+      if (last?.[0] === level) last[1] += 1 / 16000
+      else out.push([level, 1 / 16000])
+    }
+    return out.map(([level, seconds]) => [level, Math.round(seconds * 100) / 100])
+  }
+
+  it('載入時說 3 秒、之後再說 1 秒：4 秒都辨識，與存檔的錄音相同', async () => {
+    await ready()
+    await pressWhileLoading()
+    feedAudio(3, 1000)
+    await flush()
+    await loaded()
+    expect(orch.getState()).toBe('recording')
+    feedAudio(1, 2000)
+    await release()
+
+    expect(recognized()).toHaveLength(1)
+    expect(segments(recognized()[0])).toEqual([[1000, 3], [2000, 1]])
+    expect(archived()).toEqual(recognized())
+    expect(calls('local_stream_open')).toHaveLength(0)
+    // 處理時限用的長度也是 4 秒
+    expect(addRuntimeEvent).toHaveBeenCalledWith('info', 'recorder', 'Entered processing', expect.objectContaining({ audioSec: 4 }))
+    expect(vi.mocked(bridge.pasteText).mock.calls.map(([text]) => text)).toEqual(['整段辨識'])
+    expect(orch.getState()).toBe('idle')
+  })
+
+  it('開了字幕：先載回模型才開工作階段，推送的聲音與取樣數都包含載入期間', async () => {
+    await ready({ localCaptionsEnabled: true })
+    await pressWhileLoading()
+    feedAudio(3, 1000)
+    await flush()
+    expect(calls('local_stream_open')).toHaveLength(0)
+    await loaded()
+    expect(calls('local_stream_open')).toHaveLength(1)
+    feedAudio(1, 2000)
+    await release()
+
+    const fed = calls('local_stream_feed').map(([, body]) => (body as unknown as { audio: Uint8Array }).audio)
+    const sent = join(fed.map((audio) => audio.slice().buffer))
+    expect(segments(sent)).toEqual([[1000, 3], [2000, 1]])
+    expect(archived()).toEqual([sent])
+    expect(calls('local_stream_finish')[0][1]).toEqual({ sessionId: 7, samples: sent.length })
+    expect(recognized()).toHaveLength(0)
+    expect(vi.mocked(bridge.pasteText).mock.calls.map(([text]) => text)).toEqual(['字幕的最終結果'])
+  })
+
+  it.each([false, true])('載入中就放開（字幕 %s）：載入完才辨識一次', async (localCaptionsEnabled) => {
+    await ready({ localCaptionsEnabled })
+    await pressWhileLoading()
+    feedAudio(3, 1000)
+    await release()
+    expect(recognized()).toHaveLength(0)
+    expect(calls('local_stream_open')).toHaveLength(0)
+
+    await loaded()
+    await flush(60)
+    expect(archived().map(segments)).toEqual([[[1000, 3]]])
+    expect(vi.mocked(bridge.pasteText)).toHaveBeenCalledTimes(1)
+    expect(recognized().length + calls('local_stream_finish').length).toBe(1)
+    for (const samples of recognized()) expect(segments(samples)).toEqual([[1000, 3]])
+    expect(orch.getState()).toBe('idle')
+  })
+
+  it('載入中就放開，而且不到 0.5 秒：照原本的規則略過', async () => {
+    await ready()
+    await pressWhileLoading()
+    feedAudio(0.3)
+    await release()
+    await loaded()
+    await flush(60)
+    expect(recognized()).toHaveLength(0)
+    expect(store.history).toHaveLength(0)
+    expect(orch.getState()).toBe('idle')
+  })
+
+  it.each([false, true])('載入中 provider 被關掉（字幕 %s）：不辨識，也不開工作階段', async (localCaptionsEnabled) => {
+    await ready({ localCaptionsEnabled })
+    await pressWhileLoading()
+    feedAudio(3)
+    orch.cleanup()
+    await loaded()
+    await release()
+    expect(recognized()).toHaveLength(0)
+    expect(calls('local_stream_open')).toHaveLength(0)
+    expect(vi.mocked(bridge.pasteText)).not.toHaveBeenCalled()
+    expect(orch.getState()).toBe('idle')
+  })
+
+  it('載入完按 Esc：連同載入期間的聲音一起取消，字幕工作階段也關掉', async () => {
+    await ready({ localCaptionsEnabled: true })
+    await pressWhileLoading()
+    feedAudio(3)
+    await loaded()
+    emit('escape', { mode: 'cancel_recording', token: 1 })
+    await release()
+    expect(calls('local_stream_cancel').map(([, args]) => args)).toEqual([{ sessionId: 7 }])
+    expect(calls('local_stream_finish')).toHaveLength(0)
+    expect(recognized()).toHaveLength(0)
+    expect(vi.mocked(bridge.pasteText)).not.toHaveBeenCalled()
+    expect(store.history).toHaveLength(0)
+  })
+
+  it('預載失敗：照樣補送，整段辨識一次', async () => {
+    await ready()
+    await pressWhileLoading()
+    feedAudio(1, 1000)
+    failLoading(new Error('load failed'))
+    await flush()
+    feedAudio(1, 2000)
+    await release()
+    expect(recognized().map(segments)).toEqual([[[1000, 1], [2000, 1]]])
+  })
+
+  it('連續兩次錄音：第二次只有自己的聲音', async () => {
+    await ready()
+    for (const [before, after] of [[1000, 1500], [2000, 2500]]) {
+      vi.mocked(invoke).mockClear()
+      await pressWhileLoading()
+      feedAudio(1, before)
+      await loaded()
+      feedAudio(1, after)
+      await release()
+      expect(orch.getState()).toBe('idle')
+    }
+    expect(recognized().map(segments)).toEqual([[[1000, 1], [1500, 1]], [[2000, 1], [2500, 1]]])
+    expect(archived()).toEqual(recognized())
+  })
+
+  it('伺服器模式不補送', async () => {
+    real.provider = null
+    provider.mode = 'server'
+    let connected!: () => void
+    await startedOrchestrator()
+    provider.connect.mockImplementation((cbs) => {
+      provider.callbacks = cbs
+      return new Promise<void>((resolve) => { connected = resolve })
+    })
+    emit('ptt-down')
+    await flush()
+    feedAudio(1)
+    const sent = provider.sendAudio.mock.calls.length
+    connected()
+    await flush()
+    expect(orch.getState()).toBe('recording')
+    expect(provider.sendAudio).toHaveBeenCalledTimes(sent)
   })
 })
