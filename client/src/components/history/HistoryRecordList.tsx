@@ -147,6 +147,7 @@ function HistoryItem({
 
   const text = record.llmText || record.asrText
   const isEmpty = record.isEmpty || (!text && record.charCount === 0)
+  const hasAsrText = Boolean(record.asrText?.trim())
   const voiceDurationSec = pickVoiceDurationSec({
     holdSec: record.durationSec,
     audioSec: record.audioDurationSec,
@@ -269,8 +270,9 @@ function HistoryItem({
               </div>
             ) : isEmpty ? (
               <div className="flex items-center gap-2">
-                <VolumeX className="h-3.5 w-3.5 text-muted-foreground/40" />
-                <p className="text-sm italic text-muted-foreground">{t('record.noSpeech')}</p>
+                {/* [自訂] 有辨識原文就不是沒有聲音，是文字被處理規則或手動清空了 */}
+                {!hasAsrText && <VolumeX className="h-3.5 w-3.5 text-muted-foreground/40" />}
+                <p className="text-sm italic text-muted-foreground">{t(hasAsrText ? 'record.emptyText' : 'record.noSpeech')}</p>
               </div>
             ) : (
               <div
@@ -386,7 +388,7 @@ function HistoryItem({
                     <span className="whitespace-pre-line break-words">{historyFailureReasonDisplay(record)}</span>
                   </div>
                 )}
-                {!isEmpty && record.asrText && (
+                {hasAsrText && (
                   <div className="text-muted-foreground">
                     <span className="mr-1 font-medium">{t('record.asrLabel')}</span>
                     <span className="whitespace-pre-line">{highlightText(record.asrText, highlight)}</span>

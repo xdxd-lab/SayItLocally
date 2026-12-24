@@ -23,7 +23,7 @@ import { useSlidingIndicator } from '@/components/ui/useSlidingIndicator'
 import HistoryRecordList from '@/components/history/HistoryRecordList'
 import HistoryOffNotice from '@/components/HistoryOffNotice'
 import { Feedback } from '@/components/ui/feedback'
-import { historyTextStats } from '@/lib/historyText'
+import { reprocessedHistoryPatch } from '@/lib/historyText'
 import { recordingToDelete } from '@/lib/recordingToDelete'
 import { historyListState, type HistoryListState } from '@/lib/localGuidance'
 import { describeExportError, exportHistory } from '@/services/exports'
@@ -657,19 +657,18 @@ export default function History() {
 
     const meta = await buildReprocessMetadata(workMode, result)
 
-    return {
+    return reprocessedHistoryPatch({
       asrText: result.asrText,
       llmText: replacedLlm,
       asrMs: result.asrMs,
       llmMs: result.llmMs,
-      ...historyTextStats(replacedLlm),
       workMode,
       aiSource: meta.aiSource,
       aiStatus: meta.aiStatus,
       aiProvider: meta.aiProvider,
       aiModel: meta.aiModel,
       asrProvider: meta.asrProvider,
-    }
+    })
   }
 
   const listState = historyListState({ loading, failed: loadFailed, keyword, favoriteOnly, historyEnabled })

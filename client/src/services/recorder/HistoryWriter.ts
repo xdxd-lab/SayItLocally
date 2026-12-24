@@ -4,8 +4,7 @@ import { resolveAsrDisplayModel } from '@/lib/asrModels'
 import { addHistory, deleteHistory, getSetting, type HistoryFailReasonCode, type HistoryRecord } from '../store'
 import type { FinalResult } from '../transcription'
 import type { WorkMode } from '../transcription/types'
-import { t } from '@/i18n'
-import { historyTextStats } from '@/lib/historyText'
+import { historyEmptyReason, historyTextStats } from '@/lib/historyText'
 import type { AudioArchiveService } from './AudioArchiveService'
 import type { FailureRecovery } from './OverlayService'
 
@@ -215,7 +214,6 @@ export class HistoryWriter {
     // [自訂] S68：貼回原選取文字只用於插入，歷史與備份只保存口述內容。
     const historyText = params.selectionNotApplied ? result.asrText : params.textToPaste
     const stats = historyTextStats(historyText)
-    const hasText = !stats.isEmpty
     const audioDur = params.audioDurationSec
     const wallSec = params.wallTimeSec
     let historyArtifact: HistoryArtifact | null = null
@@ -254,16 +252,7 @@ export class HistoryWriter {
           ...stats,
           // 區分「ASR 本來就沒出字」和「ASR 出了字但後處理把它清空了」——
           // 後者是我們自己的問題（替換規則/格式化），別讓使用者以為是沒識別到
-          failReason: hasText
-            ? undefined
-            : result.asrText?.trim()
-              ? t('recorder.emptyAfterProcessing')
-              : t('recorder.noTranscript'),
-          failReasonCode: hasText
-            ? undefined
-            : result.asrText?.trim()
-              ? 'empty_after_processing'
-              : 'no_transcript',
+          ...historyEmptyReason(historyText, result.asrText),
           audioFilePath: historyArtifact.audioFilePath,
           ...params.metadata(),
           ...providerMeta,

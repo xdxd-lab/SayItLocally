@@ -1261,6 +1261,11 @@ mod history_order_tests {
         assert_eq!(storage.history_list(None, false, None, None)[0]["llmText"], json!("yz"));
         assert_eq!(storage.get("stats", None)["totalChars"], json!(2));
 
+        // [自訂] null 會蓋掉舊值，重新辨識靠它清除上一次的原因
+        storage.history_update("a", &json!({ "failReason": "x" })).unwrap();
+        storage.history_update("a", &json!({ "failReason": null })).unwrap();
+        assert_eq!(storage.history_list(None, false, None, None)[0]["failReason"], Value::Null);
+
         assert!(storage.history_update("gone", &json!({ "llmText": "z" })).is_err());
         storage.conn().execute("DROP TABLE history_records", []).unwrap();
         assert!(storage.history_update("a", &json!({ "llmText": "z" })).is_err());

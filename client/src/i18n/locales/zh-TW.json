@@ -425,6 +425,7 @@
   "record.yesterday": "昨天",
   "record.dayPrefix": "{day} · {date}",
   "record.noSpeech": "無有效聲音",
+  "record.emptyText": "沒有文字，展開可看辨識原文",
   "record.editHint": "改完點選其他地方即自動儲存 · Esc 取消",
   "record.editHintUnsaved": "按「重試」才會存入 · Esc 捨棄",
   "record.editLocked": "重新辨識中，完成後才能修改",

@@ -33,10 +33,12 @@ export interface HistoryRecord {
    * 這裡存的是可以直接給使用者看的一句話，展開詳情時顯示。
    *
    * 老記錄沒有這個欄位，渲染處必須容錯。
+   *
+   * [自訂] 可為 null 的欄位：重新辨識要把上一次的值清掉，理由同下面的 asrCorrectionId。
    */
-  failReason?: string
+  failReason?: string | null
   /** 新記錄儲存穩定分類，展示時再翻譯；沒有該欄位的老記錄繼續顯示 failReason 原文。 */
-  failReasonCode?: HistoryFailReasonCode
+  failReasonCode?: HistoryFailReasonCode | null
   audioFilePath?: string
   appId?: string
   appName?: string
@@ -50,7 +52,7 @@ export interface HistoryRecord {
   promptSummary?: string
   styleSummary?: string
   autoAppliedHotwords?: string[]
-  manualEditedAt?: number
+  manualEditedAt?: number | null
   historyTextConversion?: {
     convertedAt: string
     reason: string
@@ -70,11 +72,11 @@ export interface HistoryRecord {
   asrCorrectedText?: string | null
   // 推理來源資訊
   workMode?: 'server' | 'cloud_api' | 'local'
-  asrProvider?: string   // 例如 "server" / "doubao" / "sensevoice-small"
-  aiProvider?: string    // 例如 "server" / "openai_compat" / "ollama"
-  aiModel?: string       // 例如 "deepseek-chat" / "qwen2.5:7b"
-  aiSource?: 'server' | 'custom' | 'none'
-  aiStatus?: 'applied' | 'skipped' | 'unavailable' | 'failed'
+  asrProvider?: string | null   // 例如 "server" / "doubao" / "sensevoice-small"
+  aiProvider?: string | null    // 例如 "server" / "openai_compat" / "ollama"
+  aiModel?: string | null       // 例如 "deepseek-chat" / "qwen2.5:7b"
+  aiSource?: 'server' | 'custom' | 'none' | null
+  aiStatus?: 'applied' | 'skipped' | 'unavailable' | 'failed' | null
 }
 
 export type HistoryFailReasonCode =
