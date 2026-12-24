@@ -161,15 +161,16 @@ it('懸浮視窗的圖示在它固定的深色底上至少 3:1', () => {
 
 /**
  * 上面只算顏色。這一項看元件真的用了哪些：半透明的灰、沒有 -strong 的狀態色與固定色票，
- * 至少在一個主題上不到 3:1，只能用在下列已確認的地方。從進入點順著 import 找，
- * 停用而沒有掛載的元件不算；重新掛載時會自動納入。
+ * 至少在一個主題上不到 3:1，只能用在下列已確認的地方，次數也要相符。從主視窗與懸浮視窗的
+ * 進入點順著 import 找，停用而沒有掛載的元件不算；重新掛載時會自動納入。
+ * 更新通知是另一個視窗，已停用，不在檢查範圍。
  */
 const FAINT = /(?:[\w-]+:)*(?:text|fill)-(?:(?:success|warning|destructive|info)(?![\w-])|muted-foreground\/\d+|(?:amber|yellow|orange|red|rose|green|emerald|blue|sky)-\d+(?:\/\d+)?)/g
 const ACCEPTED: Record<string, string[]> = {
   // 裝飾：旁邊的文字說的是同一件事
   'components/WelcomeGuide.tsx': ['text-amber-500', 'text-blue-500', 'text-emerald-500'],
   'components/history/HistoryRecordList.tsx': ['text-muted-foreground/40'],
-  'features/settings/ConfigTransferDialogs.tsx': ['text-muted-foreground/60'],
+  'features/settings/ConfigTransferDialogs.tsx': ['text-muted-foreground/60', 'text-muted-foreground/60', 'text-muted-foreground/60'],
   // 停用狀態
   'features/settings/AIProofreadToggle.tsx': ['text-muted-foreground/50'],
   // 平時不顯示，滑過或取得焦點才出現，那時是不透明的
@@ -205,7 +206,7 @@ it('掛載的元件沒有用到對比不足的圖示顏色', () => {
   expect(sources.has('src/components/history/HistoryRecordList.tsx')).toBe(true)
   const found = Object.fromEntries([...sources]
     .filter(([path]) => path.endsWith('.tsx') && !path.startsWith('src/overlay/'))
-    .map(([path, code]) => [path.slice(4), [...new Set(code.match(FAINT) ?? [])].sort()] as const)
+    .map(([path, code]) => [path.slice(4), (code.match(FAINT) ?? []).sort()] as const)
     .filter(([, classes]) => classes.length > 0))
   expect(found).toEqual(ACCEPTED)
 })
