@@ -319,7 +319,7 @@ function ModelsDirSection({ onChanged }: { onChanged: () => void }) {
           <HardDrive className="h-4 w-4 text-muted-foreground" />
           <h2 className="text-base font-semibold">{t('local.storageTitle')}</h2>
           <Tooltip variant="light" content={t('local.storageHelp')}>
-            <Info className="h-3.5 w-3.5 cursor-help text-muted-foreground/50 transition-colors hover:text-muted-foreground" />
+            <Info className="h-3.5 w-3.5 cursor-help text-muted-foreground transition-colors hover:text-foreground" />
           </Tooltip>
         </div>
 

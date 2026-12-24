@@ -70,6 +70,8 @@ export interface TranscriptionCallbacks {
   onReady?: (info: { connectionId?: string; asr: boolean; llm: boolean }) => void
   /** 流式識別過程中的中間結果（即時上屏用），text 為到目前為止的累計文本 */
   onPartialASR?: (text: string) => void
+  /** [自訂] 錄音途中本機即時字幕失效。錄音不受影響，只是不再有 onPartialASR。 */
+  onCaptionsLost?: () => void
   onASR?: (result: ASRResult) => void
   onFinal?: (result: FinalResult) => void
   onDone?: () => void
@@ -101,6 +103,8 @@ export interface StartOptions {
   language?: string
   /** 是否開啟流式即時顯示：識別過程中把中間結果即時推給懸浮窗 */
   streamingDisplay?: boolean
+  /** [自訂] 本機即時字幕。由錄音器決定，歷史的重新辨識不開。 */
+  localCaptions?: boolean
 }
 
 export interface StopOptions {

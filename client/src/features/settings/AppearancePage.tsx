@@ -10,7 +10,7 @@ import { Segmented } from '@/components/ui/segmented'
 import { themeList } from '@/themes'
 import { switchTheme, getActiveThemeId } from '@/stores/theme'
 import { getSetting, setSetting } from '@/services/store'
-import { refreshOverlaySettings, setStreamingDisplayCache } from '@/services/recorder'
+import { refreshOverlaySettings, setLocalCaptionsCache, setStreamingDisplayCache } from '@/services/recorder'
 import { OVERLAY_WIDTH_PRESETS, type OverlayWidthPreset } from '@/services/recorder/types'
 import {
   buildWavePalette,
@@ -25,6 +25,7 @@ import { CustomWaveEditor } from './CustomWaveEditor'
 import { type TranslationKey } from '@/i18n'
 import { useT } from '@/i18n/useT'
 import { loadClickGlowEnabled, setClickGlowEnabled } from '@/stores/clickGlow'
+import { createSaveGuard } from '@/lib/saveOrRevert'
 
 const OVERLAY_OPTIONS: Array<{
   theme: Exclude<OverlayWaveTheme, 'custom'>
@@ -41,7 +42,8 @@ const OVERLAY_OPTIONS: Array<{
 // 改回 true 即恢復上游行為。
 const SHOW_CLOUD_CONSOLE_LINKS = false
 
-// [自訂] 串流即時字幕只有雲端辨識支援，本機辨識下開了也沒有作用，所以不顯示。改回 true 即恢復上游行為。
+// [自訂] 這是雲端辨識的串流字幕開關，本機辨識下開了也沒有作用，所以不顯示。改回 true 即恢復上游行為。
+// 本機的即時字幕是另一個設定 localCaptionsEnabled，見下方。
 const SHOW_STREAMING_OPTION = false
 
 const CUSTOM_WAVE_SAVE_DELAY_MS = 250
@@ -185,6 +187,9 @@ export default function AppearancePage() {
   const [overlayShowDuration, setOverlayShowDuration] = useState(true)
   const [overlayWidth, setOverlayWidth] = useState<OverlayWidthPreset>('medium')
   const [streamingDisplay, setStreamingDisplay] = useState(false)
+  const [localCaptions, setLocalCaptions] = useState(false)
+  const [localCaptionsSaveFailed, setLocalCaptionsSaveFailed] = useState(false)
+  const saveGuard = useRef(createSaveGuard()).current
   // 讀到已儲存值之前，控制元件先隱藏、且不帶過渡：避免「預設值 → 已儲存值」閃一下。
   // 注意過渡也必須一起關掉 —— visibility:hidden 只是看不見，CSS 過渡照樣會跑；
   // 隱藏期間選中項仍是預設值，揭開的同一刻顏色會從舊值過渡到新值，看起來就是
@@ -212,9 +217,10 @@ export default function AppearancePage() {
     //     同樣可能先提交出一幀「已顯示但值是預設值」。
     let cancelled = false
     void (async () => {
-      const [showDuration, streaming, waveTheme, waveCustom, width, glow] = await Promise.all([
+      const [showDuration, streaming, captions, waveTheme, waveCustom, width, glow] = await Promise.all([
         getSetting('overlayShowDuration', true).catch(() => true),
         getSetting('streamingDisplayEnabled', false).catch(() => false),
+        getSetting('localCaptionsEnabled', false).catch(() => false),
         getSetting('overlayWaveTheme', 'black-rainbow').catch(() => 'black-rainbow'),
         getSetting<unknown>('overlayWaveCustom', DEFAULT_CUSTOM_WAVE).catch(() => DEFAULT_CUSTOM_WAVE),
         getSetting('overlayWidth', 'medium').catch(() => 'medium'),
@@ -223,6 +229,7 @@ export default function AppearancePage() {
       if (cancelled) return
       setOverlayShowDuration(Boolean(showDuration))
       setStreamingDisplay(Boolean(streaming))
+      setLocalCaptions(captions === true)
       setClickGlow(glow)
       setOverlayWaveTheme(normalizeWaveTheme(waveTheme, 'black-rainbow'))
       setCustomWave(normalizeCustomWave(waveCustom))
@@ -303,6 +310,21 @@ export default function AppearancePage() {
     setStreamingDisplay(next)
     setStreamingDisplayCache(next) // 立即同步錄音器快取，無需重啟即可生效
     void setSetting('streamingDisplayEnabled', next)
+  }
+
+  // [自訂] 沒存成功就還原，錄音器用的值與畫面、存檔一致
+  const handleToggleLocalCaptions = async () => {
+    const next = !localCaptions
+    const apply = (value: boolean) => {
+      setLocalCaptions(value)
+      setLocalCaptionsCache(value)
+    }
+    const result = await saveGuard('localCaptionsEnabled', {
+      apply: () => apply(next),
+      save: () => setSetting('localCaptionsEnabled', next),
+      revert: () => apply(!next),
+    })
+    if (result !== 'ignored') setLocalCaptionsSaveFailed(result === 'failed')
   }
 
   return (
@@ -425,7 +447,7 @@ export default function AppearancePage() {
                         content={`${t('appearance.streamingHelp')}
 ${t('appearance.streamingSetupNote')}`}
                       >
-                        <Info className="h-3.5 w-3.5 shrink-0 cursor-help text-muted-foreground/50 transition-colors hover:text-muted-foreground" />
+                        <Info className="h-3.5 w-3.5 shrink-0 cursor-help text-muted-foreground transition-colors hover:text-foreground" />
                       </Tooltip>
                     </div>
                     <p className="text-xs text-muted-foreground">
@@ -446,8 +468,17 @@ ${t('appearance.streamingSetupNote')}`}
                 </div>
                 )}
 
+                <div className="mt-4 flex items-center justify-between">
+                  <div className="pr-3">
+                    <p id="local-captions-label" className="text-sm font-medium">{t('appearance.localCaptions')}</p>
+                    <p className="text-xs text-muted-foreground">{t('appearance.localCaptionsDesc')}</p>
+                  </div>
+                  <Switch labelledBy="local-captions-label" checked={localCaptions} onChange={() => void handleToggleLocalCaptions()} noAnimation={!animate} hidden={!ready} />
+                </div>
+                {localCaptionsSaveFailed && <p role="alert" className="mt-3 text-sm text-destructive-strong">{t('settings.saveFailed')}</p>}
+
                 <div className="mt-4 flex justify-center">
-                  <OverlayPreview theme={overlayWaveTheme} customWave={customWave} showDuration={overlayShowDuration} barCount={OVERLAY_WIDTH_PRESETS[overlayWidth].barCount} streaming={SHOW_STREAMING_OPTION && streamingDisplay} />
+                  <OverlayPreview theme={overlayWaveTheme} customWave={customWave} showDuration={overlayShowDuration} barCount={OVERLAY_WIDTH_PRESETS[overlayWidth].barCount} streaming={localCaptions || (SHOW_STREAMING_OPTION && streamingDisplay)} />
                 </div>
               </div>
             </div>

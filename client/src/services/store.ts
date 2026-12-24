@@ -340,8 +340,9 @@ export async function countHistory(query: Omit<HistoryListQuery, 'limit' | 'offs
   }
 }
 
-export async function addHistory(record: HistoryRecord): Promise<void> {
-  await api().historyAdd(record)
+/** [自訂] SC-93：回傳 false 表示錄音在寫入前已被刪除，記錄裡沒有錄音。 */
+export async function addHistory(record: HistoryRecord): Promise<boolean> {
+  return api().historyAdd(record)
 }
 
 export async function deleteHistory(id: string): Promise<void> {

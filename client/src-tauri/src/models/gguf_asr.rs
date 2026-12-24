@@ -15,12 +15,12 @@
 
 #[cfg(test)]
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
 
 use transcribe_cpp::{
-    Backend, DeviceType, Feature, Itn, Model, ModelOptions, Pnc, RunOptions, Session,
-    SessionOptions,
+    Backend, CancelToken, DeviceType, Feature, Itn, Model, ModelOptions, Pnc, RunOptions,
+    Session, SessionOptions,
 };
 #[cfg(test)]
 use transcribe_cpp::TimestampKind;
@@ -68,7 +68,16 @@ pub(crate) struct Loaded {
     session: Session,
 }
 
+impl Loaded {
+    fn matches(&self, model_id: &str, accelerator: &str, gpu_device: &str) -> bool {
+        self.model_id == model_id
+            && self.accelerator == accelerator
+            && self.gpu_device == gpu_device
+    }
+}
+
 static CACHE: Mutex<Option<Loaded>> = Mutex::new(None);
+type LoadedCache = MutexGuard<'static, Option<Loaded>>;
 
 /// 引擎狀態的輕量映象：只放"診斷 / 狀態查詢要讀的那幾個欄位"，與 CACHE 分成兩把鎖。
 ///
@@ -432,7 +441,10 @@ fn resolve_backend(pref: &str) -> Backend {
 /// 載入模型（若 key 未變則複用）。`accelerator` 取 "auto" | "cpu" | "gpu"，
 /// `gpu_device` 是 `GgufDevice::id`（空 = 自動挑）。
 /// 換加速器或換顯示卡都要重建：裝置是 Model::load_with 時繫結的，之後改不了。
-fn ensure_loaded(model_id: &str, accelerator: &str, gpu_device: &str) -> Result<(), String> {
+///
+/// [自訂] 傳回還鎖著的快取，呼叫端拿到的一定是剛才指定的模型。先放鎖再重新上鎖的話，
+/// 中間可能被另一個辨識換成別的模型。
+fn ensure_loaded(model_id: &str, accelerator: &str, gpu_device: &str) -> Result<LoadedCache, String> {
     // 後端註冊的**唯一生產入口之一**（另一個是 describe_devices）。啟動路徑上不再註冊，
     // 所以這裡必須自己保證前置條件：dynamic-backends 構建下不先註冊就 Model::load_with
     // 會直接報 TRANSCRIBE_ERR_BACKEND，而下面 resolve_backend 裡的 backend_available()
@@ -445,13 +457,11 @@ fn ensure_loaded(model_id: &str, accelerator: &str, gpu_device: &str) -> Result<
 
     let mut cache = CACHE.lock().map_err(|e| format!("Failed to acquire model cache lock: {}", e))?;
 
-    if let Some(ref c) = *cache {
-        if c.model_id == model_id && c.accelerator == accelerator && c.gpu_device == gpu_device {
-            // 與空閒解除安裝共用同一把鎖更新時間，保證守護執行緒拿到鎖後不會
-            // 把剛被複用、即將開始推理的模型當成過期模型解除安裝。
-            touch_activity();
-            return Ok(());
-        }
+    if cache.as_ref().is_some_and(|c| c.matches(model_id, accelerator, gpu_device)) {
+        // 與空閒解除安裝共用同一把鎖更新時間，保證守護執行緒拿到鎖後不會
+        // 把剛被複用、即將開始推理的模型當成過期模型解除安裝。
+        touch_activity();
+        return Ok(cache);
     }
 
     // 從這裡開始就算"載入中"了：卸舊引擎本身也要時間，而這段時間裡狀態查詢
@@ -543,7 +553,7 @@ fn ensure_loaded(model_id: &str, accelerator: &str, gpu_device: &str) -> Result<
     // 必須在釋放 CACHE 鎖之前重新整理；否則空閒守護執行緒可能在這裡插入並解除安裝
     // 剛載入完成、馬上要用於推理的模型。
     touch_activity();
-    Ok(())
+    Ok(cache)
 }
 
 /// 跑在 CPU 上的那部分運算用幾個執行緒。
@@ -660,13 +670,14 @@ fn run_options(
 
 /// 用常駐 session 轉寫。超過 session 上限的音訊按上限切段順序解碼。
 /// `language` 是每次轉寫傳入的執行時引數，不影響模型快取。
-fn transcribe_with_cache(
+///
+/// [自訂] `entry` 借自呼叫端還鎖著的快取，辨識期間別人換不了模型。
+fn transcribe_loaded(
+    entry: &mut Loaded,
     samples: &[f32],
     sample_rate: usize,
     language: &str,
 ) -> Result<String, String> {
-    let mut cache = CACHE.lock().map_err(|e| format!("Failed to acquire model cache lock: {}", e))?;
-    let entry = cache.as_mut().ok_or("Model is not loaded")?;
     // 守衛會在所有成功/錯誤返回路徑上、釋放 CACHE 鎖之前重新整理最後活動時間。
     let _activity_guard = ActivityGuard;
     touch_activity();
@@ -796,7 +807,7 @@ fn with_gpu_fallback<T>(
 /// 預載入模型。
 pub fn preload(model_id: &str, accelerator: &str, gpu_device: &str) -> Result<(), String> {
     with_gpu_fallback(model_id, accelerator, gpu_device, |accel| {
-        ensure_loaded(model_id, accel, gpu_device)
+        ensure_loaded(model_id, accel, gpu_device).map(drop)
     })
 }
 
@@ -840,19 +851,96 @@ pub fn transcribe(
 ) -> Result<String, String> {
     let run = |samples: &[f32]| {
         with_gpu_fallback(model_id, accelerator, gpu_device, |accel| {
-            ensure_loaded(model_id, accel, gpu_device)?;
-            transcribe_with_cache(samples, sample_rate, language)
+            let mut cache = ensure_loaded(model_id, accel, gpu_device)?;
+            let entry = cache.as_mut().ok_or("Model is not loaded")?;
+            transcribe_loaded(entry, samples, sample_rate, language)
         })
     };
     let text = run(samples)?;
+    Ok(punctuate(model_id, samples, sample_rate, text, run))
+}
+
+/// 需要時收緊首尾靜音再辨識一次，只把標點併回 `text`（見 `restore_punctuation`）。
+fn punctuate(
+    model_id: &str,
+    samples: &[f32],
+    sample_rate: usize,
+    text: String,
+    run: impl FnOnce(&[f32]) -> Result<String, String>,
+) -> String {
     if !needs_punctuation_retry(&text) || !loaded_model_retries_punctuation(model_id) {
-        return Ok(text);
+        return text;
     }
     // 沒有靜音可收時，重跑的是同一段音訊，不會有不同結果
     let Some(range) = super::local_vad::tighten_silence(samples, sample_rate) else {
-        return Ok(text);
+        return text;
     };
-    Ok(restore_punctuation(text, || run(&samples[range])))
+    restore_punctuation(text, || run(&samples[range]))
+}
+
+// ── [自訂] 即時字幕（見 local_stream）──
+
+/// 被 `CancelToken` 叫停時的錯誤。呼叫端用它分辨「被叫停」與「辨識失敗」。
+pub(crate) const ABORTED: &str = "Inference aborted";
+/// 目前載入的不是開始錄音時的那個模型，字幕到此為止。
+pub(crate) const ENGINE_CHANGED: &str = "The loaded speech model no longer matches this session";
+
+/// 一次錄音從頭到尾使用的引擎設定。
+#[derive(Clone)]
+pub(crate) struct EngineArgs {
+    pub model_id: String,
+    pub language: String,
+    pub accelerator: String,
+    pub gpu_device: String,
+}
+
+/// 字幕用的辨識，可從別的執行緒用 `cancel` 叫停。
+///
+/// 只使用已經載入的模型：不符合就傳回 `ENGINE_CHANGED`，不載入，也不換掉別人載入的模型。
+/// 顯示卡出錯也不在這裡改用 CPU。字幕結束後會用完整錄音重新辨識，載入與改用 CPU
+/// 都交給那一次（見 `transcribe`）。
+pub(crate) fn transcribe_cancellable(
+    engine: &EngineArgs,
+    samples: &[f32],
+    sample_rate: usize,
+    cancel: &CancelToken,
+) -> Result<String, String> {
+    let aborted = || cancel.is_cancelled().then(|| Err(ABORTED.to_string()));
+    if let Some(stop) = aborted() {
+        return stop;
+    }
+    let mut cache = CACHE.lock().map_err(|e| format!("Failed to acquire model cache lock: {}", e))?;
+    // 等鎖可能等很久（別的辨識或載入），這段時間可能已經被叫停
+    if let Some(stop) = aborted() {
+        return stop;
+    }
+    let accelerator = effective_accelerator(&engine.accelerator);
+    let entry = cache
+        .as_mut()
+        .filter(|entry| entry.matches(&engine.model_id, accelerator, &engine.gpu_device))
+        .ok_or(ENGINE_CHANGED)?;
+    entry.session.set_cancel_token(cancel);
+    let result = transcribe_loaded(entry, samples, sample_rate, &engine.language);
+    entry.session.clear_cancel_token();
+    // 叫停時可能剛好跑完，或只辨識出前半段，一律不採用
+    aborted().unwrap_or(result)
+}
+
+/// 同 `transcribe` 的標點補回，但可以叫停，也不會載入模型。
+pub(crate) fn punctuate_cancellable(
+    engine: &EngineArgs,
+    samples: &[f32],
+    sample_rate: usize,
+    text: String,
+    cancel: &CancelToken,
+) -> Result<String, String> {
+    let text = punctuate(&engine.model_id, samples, sample_rate, text, |tight| {
+        transcribe_cancellable(engine, tight, sample_rate, cancel)
+    });
+    if cancel.is_cancelled() {
+        return Err(ABORTED.into());
+    }
+    Ok(text)
 }
 
 /// 少於這麼多個字（英文等算單字）時沒有標點很正常，不重試。
@@ -1239,6 +1327,42 @@ mod tests {
         // 全形標點後面不留空格；符號跟著前面的數字
         assert_eq!(restore("請先開啟 SayIt 然後開始說話", "請先開啟 SayIt，然後開始說話。"), "請先開啟 SayIt，然後開始說話。");
         assert_eq!(restore("這個月成長了50%下個月再看看", "這個月成長了50%，下個月再看看。"), "這個月成長了50%，下個月再看看。");
+    }
+
+    fn caption_engine(model_id: &str) -> EngineArgs {
+        EngineArgs {
+            model_id: model_id.into(),
+            language: "auto".into(),
+            accelerator: "auto".into(),
+            gpu_device: String::new(),
+        }
+    }
+
+    /// 字幕只用已載入的模型。沒有載入或載入的是別的模型時傳回錯誤，不能自己去載入。
+    #[test]
+    fn captions_never_load_or_swap_the_model() {
+        // 目錄裡沒有的模型：一旦有人在這條路上載入，錯誤就會是模型驗證失敗而不是 ENGINE_CHANGED
+        let engine = caption_engine("caption-test-model");
+        let result = transcribe_cancellable(&engine, &[0.0; 1600], 16_000, &CancelToken::new());
+        assert_eq!(result.unwrap_err(), ENGINE_CHANGED);
+
+        let source = strip_line_comments(include_str!("gguf_asr.rs"));
+        let start = source.find("pub(crate) fn transcribe_cancellable(").unwrap();
+        let end = start + source[start..].find("\n}\n").unwrap();
+        for forbidden in ["ensure_loaded", "with_gpu_fallback", "*cache = "] {
+            assert!(!source[start..end].contains(forbidden), "字幕不該呼叫 {forbidden}");
+        }
+    }
+
+    #[test]
+    fn canceled_captions_stop_before_touching_the_engine() {
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        let engine = caption_engine("caption-test-model");
+        assert_eq!(transcribe_cancellable(&engine, &[0.0; 1600], 16_000, &cancel).unwrap_err(), ABORTED);
+        // 補標點時被叫停，也不能把沒補完的文字當成結果
+        let text = "文字".to_string();
+        assert_eq!(punctuate_cancellable(&engine, &[], 16_000, text, &cancel).unwrap_err(), ABORTED);
     }
 
     #[test]

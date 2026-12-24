@@ -164,7 +164,7 @@ export function AsrCorrectionDialog({
         {/* 錄音 */}
         {audioState === 'missing' ? (
           <div className="flex items-start gap-2 rounded-md border border-border bg-muted/40 px-2.5 py-2 text-xs text-muted-foreground">
-            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" aria-hidden />
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning-strong" aria-hidden />
             <span>{t('asrCorrection.audioMissing')}</span>
           </div>
         ) : (
@@ -246,12 +246,12 @@ export function AsrCorrectionDialog({
           </div>
         ))}
 
-        {error && <p className="text-xs text-destructive">{error}</p>}
+        {error && <p className="text-xs text-destructive-strong">{error}</p>}
 
         <div className="flex items-center justify-end gap-2 pt-1">
           {submitted ? (
             <>
-              <span className="mr-auto flex items-center gap-1.5 text-xs text-success">
+              <span className="mr-auto flex items-center gap-1.5 text-xs text-success-strong">
                 <Check className="h-3.5 w-3.5" aria-hidden />
                 {t('asrCorrection.submittedWithId', { id: record.asrCorrectionId || '' })}
               </span>

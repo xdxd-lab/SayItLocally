@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { useSlidingIndicator } from '@/components/ui/useSlidingIndicator'
-import { Home, Clock, BookOpen, Settings, Info, Wifi, WifiOff, Cpu, Cloud, AudioLines, Sparkles, Wand2 } from 'lucide-react'
+import { AlertTriangle, Home, Clock, BookOpen, Settings, Info, Wifi, WifiOff, Cpu, Cloud, AudioLines, Sparkles, Wand2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Tooltip } from '@/components/ui/tooltip'
 import { useConnectionStatus } from '@/hooks/useConnectionStatus'
@@ -132,7 +132,7 @@ function FooterIcons() {
             to={to}
             icon={icon}
             label={highlight ? t('update.aboutTooltip', { version: nextVersion }) : t(labelKey)}
-            iconClassName={highlight ? 'text-success animate-pulse' : undefined}
+            iconClassName={highlight ? 'text-success-strong animate-pulse' : undefined}
           />
         )
       })}
@@ -149,10 +149,10 @@ function FooterIcons() {
  * 本地/雲 API 沒有這種持續探測，見 ModeIndicator 的註釋。
  */
 const statusConfig = {
-  connected: { icon: Wifi, color: 'text-success', labelKey: 'connection.connected' },
-  connecting: { icon: Wifi, color: 'text-warning animate-pulse', labelKey: 'connection.connecting' },
+  connected: { icon: Wifi, color: 'text-success-strong', labelKey: 'connection.connected' },
+  connecting: { icon: Wifi, color: 'text-warning-strong animate-pulse', labelKey: 'connection.connecting' },
   disconnected: { icon: WifiOff, color: 'text-muted-foreground', labelKey: 'connection.disconnected' },
-  error: { icon: WifiOff, color: 'text-destructive', labelKey: 'connection.error' },
+  error: { icon: WifiOff, color: 'text-destructive-strong', labelKey: 'connection.error' },
 } as const satisfies Record<string, { icon: typeof Wifi; color: string; labelKey: TranslationKey }>
 
 /**
@@ -189,9 +189,10 @@ function ModeIndicator() {
     )
   }
 
-  const Icon = mode === 'local' ? Cpu : Cloud
   const title = mode === 'local' ? t('mode.local') : t('mode.cloudApi')
   const notReady = ready === false
+  // [自訂] 未就緒時連形狀一起換，不只靠顏色分辨
+  const Icon = notReady ? AlertTriangle : mode === 'local' ? Cpu : Cloud
   // blockedReason 目前是 Rust/服務層給的中文串（P2-1 會改成 code 再本地化）。
   // 這裡只保證**外殼**跟隨語言，不假裝裡面那句已經翻好了。
   const tip = notReady
@@ -201,7 +202,7 @@ function ModeIndicator() {
   return (
     <Tooltip content={tip}>
       <div role="img" aria-label={tip} className="flex items-center justify-center rounded-lg p-2">
-        <Icon className={cn('h-4 w-4', notReady ? 'text-warning' : 'text-sidebar-text')} aria-hidden />
+        <Icon className={cn('h-4 w-4', notReady ? 'text-warning-strong' : 'text-sidebar-text')} aria-hidden />
       </div>
     </Tooltip>
   )

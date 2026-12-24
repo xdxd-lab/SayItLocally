@@ -19,6 +19,7 @@ import {
   type OverlayWaveTheme,
 } from '@/lib/overlayWaveColors'
 import { prefersReducedMotion, usePillMorph } from './pillMorph'
+import { thinkingTextKey, type ThinkingNote } from './thinkingText'
 
 // [自訂] L-80：焦點核對拒絕的結果卡要說明文字未送出。
 function fallbackHintKey(reason: string) {
@@ -71,8 +72,8 @@ interface OverlayPayload {
   failureRecovery?: FailureRecovery
   /** 這張卡片對應的錄音代次。按鍵事件與關閉回報都要帶上它做代次校驗。 */
   cardToken?: number
-  /** thinking 的變體：'late' = 已超時、仍在寬限期裡等遲到結果。 */
-  thinkingNote?: 'late'
+  /** thinking 的變體，見 thinkingText.ts。 */
+  thinkingNote?: ThinkingNote
   /** thinking 時這次會走 AI 整理：文字換成「AI 整理中」並帶星芒圖示。 */
   thinkingAi?: boolean
   errorMessage?: string
@@ -118,7 +119,7 @@ export default function Overlay() {
   const [failureRecovery, setFailureRecovery] = useState<FailureRecovery>('unknown')
   const [cardToken, setCardToken] = useState(0)
   const [fallbackReason, setFallbackReason] = useState('')
-  const [thinkingNote, setThinkingNote] = useState<'late' | null>(null)
+  const [thinkingNote, setThinkingNote] = useState<ThinkingNote | null>(null)
   const [thinkingAi, setThinkingAi] = useState(false)
   const [copyError, setCopyError] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
@@ -900,9 +901,7 @@ export default function Overlay() {
                       {thinkingAi && thinkingNote !== 'late' && (
                         <Sparkles aria-hidden className="overlay-ai-sparkle h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />
                       )}
-                      {thinkingNote === 'late'
-                        ? t('overlay.awaitingLateResult')
-                        : t(thinkingAi ? 'overlay.processingAi' : 'overlay.processing')}
+                      {t(thinkingTextKey(thinkingNote, thinkingAi))}
                     </span>
                     {/* 這裡**故意**不寫「Esc 取消」。Esc 取消的能力照常生效（原生鉤子 +
                         escape-action，與本元件無關），只是這行提示不該出現在懸浮窗上：

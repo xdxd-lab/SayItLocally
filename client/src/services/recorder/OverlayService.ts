@@ -36,6 +36,12 @@ type OverlayVisualState =
  */
 const CARD_KEEPALIVE_INTERVAL_MS = 8000
 
+/**
+ * [自訂] 處理中 Esc 的續期間隔。原生側的 cancel_processing 只開 2 分鐘，本機處理最長可到 3 分多鐘，
+ * 不續期的話後段按 Esc 沒有反應。那 2 分鐘保留作安全網，間隔必須明顯小於它。
+ */
+const PROCESSING_ESCAPE_KEEPALIVE_MS = 30_000
+
 /** listening 補位定時器的間隔與閾值。取值原因見 startListeningTicker。 */
 const LISTENING_TICKER_IDLE_MS = 250
 
@@ -117,6 +123,8 @@ export class OverlayService {
   private micSourceHintGeneration = 0
   /** 常駐卡片的按鍵續期定時器；卡片一消失必須停掉，否則會替別人續期。 */
   private cardKeepAliveId: ReturnType<typeof setInterval> | null = null
+  /** [自訂] 處理中 Esc 的續期定時器；離開處理就停，和卡片的續期在同一處清掉。 */
+  private processingEscapeId: ReturnType<typeof setInterval> | null = null
   private activeCardToken = 0
   private activeCardHotkeys: bridge.CardHotkeyAction[] = []
   private activeCardEscapeMode: bridge.EscapeActionMode = 'off'
@@ -134,7 +142,7 @@ export class OverlayService {
   private readySoundCtx: AudioContext | null = null
   private readyTonesPlaying = 0
 
-  private playReadySound() {
+  playReadySound() {
     if (!this.readySoundEnabled) return
     try {
       if (!this.readySoundCtx || this.readySoundCtx.state === 'closed') {
@@ -294,10 +302,11 @@ export class OverlayService {
     } catch { /* 原生鉤子不可用時不影響文本插入 */ }
   }
 
-  showWaiting() {
+  /** [自訂] token 大於 0 時，「等待中」就能按 Esc 取消那一次錄音。 */
+  showWaiting(token = 0) {
     this.currentState = 'waiting'
     this.clearMicSourceHint()
-    this.enterTransientState('off', 0)
+    this.enterTransientState(token > 0 ? 'cancel_recording' : 'off', token)
     this.clearFallbackHideTimer()
     void bridge.presentOverlay({
       state: 'waiting',
@@ -307,12 +316,30 @@ export class OverlayService {
     })
   }
 
-  startListeningTicker(token = 0) {
+  /**
+   * [自訂] 模型載入完之前就放開：麥克風已關，等載入完再辨識。文字要和「等待中」不同，
+   * 否則這時再按一次會以為在錄下一段。Esc 仍可取消這一次。
+   */
+  showFinishing(elapsedSec: number, token: number) {
+    this.currentState = 'thinking'
+    this.clearMicSourceHint()
+    this.enterTransientState('cancel_recording', token)
+    void bridge.updateOverlay({
+      state: 'thinking',
+      thinkingNote: 'finishing',
+      elapsedSec: clampSec(elapsedSec),
+      ...this.getMicSourceHintPayload(),
+      ...this.getCommonPayload(),
+    })
+  }
+
+  /** @param options.readySound [自訂] 提示音已經提早響過時傳 false。 */
+  startListeningTicker(token = 0, options: { readySound?: boolean } = {}) {
     this.currentState = 'listening'
     this.stopListeningTicker()
     // 真實錄音代次才開啟全域性 Esc；PTT Lab 等 token=0 的預覽絕不吞系統按鍵。
     this.enterTransientState(token > 0 ? 'cancel_recording' : 'off', token)
-    this.playReadySound()
+    if (options.readySound !== false) this.playReadySound()
     // 採集鏈路已經成功啟動時立刻釋出 listening；不要再為 ticker 的首個 33ms
     // 人為保留 waiting。PCM 隨後仍透過 pushListeningBars 驅動真實波形。
     this.pushListeningBars(undefined, true)
@@ -349,6 +376,16 @@ export class OverlayService {
     this.streamingActive = false
   }
 
+  /**
+   * [自訂] 錄音途中字幕失效：收起氣泡。要明確送出關閉，因為懸浮窗對沒帶到的欄位沿用舊值，
+   * 只清這裡的狀態，畫面上會一直留著最後一句。
+   */
+  dismissStreaming() {
+    if (!this.streamingActive) return
+    this.resetStreamingText()
+    void bridge.updateOverlay(this.listeningPayload({ streaming: false, streamingText: '' }))
+  }
+
   stopListeningTicker() {
     if (this.tickerId) {
       clearInterval(this.tickerId)
@@ -366,11 +403,20 @@ export class OverlayService {
   /**
    * @param options.ai 這次處理會走 AI 整理（按本次的 aiPolicy.allowCall，不按開關：
    *   開關開著但錄音短於門檻時並不整理，那時顯示「AI 整理中」就是假的）。
+   * @param options.cancelable [自訂] 這次處理是否仍可取消。有給才續期 Esc；每次續期前都先問，
+   *   不可取消就停，萬一漏了收尾，Esc 也會在 2 分鐘內自行解除。
    */
-  showThinking(elapsedSec: number, token = 0, options: { ai?: boolean } = {}) {
+  showThinking(elapsedSec: number, token = 0, options: { ai?: boolean; cancelable?: () => boolean } = {}) {
     this.currentState = 'thinking'
     // PTT Lab 也複用 thinking 動畫，但沒有真實錄音代次；token=0 時只顯示，絕不吞全域性 Esc。
     this.enterTransientState(token > 0 ? 'cancel_processing' : 'off', token)
+    const { cancelable } = options
+    if (token > 0 && cancelable) {
+      this.processingEscapeId = setInterval(() => {
+        if (cancelable()) this.setEscapeMode('cancel_processing', token)
+        else this.stopProcessingEscape()
+      }, PROCESSING_ESCAPE_KEEPALIVE_MS)
+    }
     void bridge.updateOverlay({
       state: 'thinking',
       ...(options.ai && { thinkingAi: true }),
@@ -613,7 +659,14 @@ export class OverlayService {
     this.enterTransientState('off', 0)
   }
 
+  private stopProcessingEscape() {
+    if (!this.processingEscapeId) return
+    clearInterval(this.processingEscapeId)
+    this.processingEscapeId = null
+  }
+
   private stopCardKeepAlive() {
+    this.stopProcessingEscape() // [自訂] 換成任何其他模式前都會經過這裡
     if (this.cardKeepAliveId) {
       clearInterval(this.cardKeepAliveId)
       this.cardKeepAliveId = null

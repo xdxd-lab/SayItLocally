@@ -481,7 +481,7 @@ export default function WelcomeGuide({ onComplete }: WelcomeGuideProps) {
                   {modelState === 'checking' ? (
                     <span className="text-xs text-muted-foreground">{t('common.checking')}</span>
                   ) : modelState === 'ready' ? (
-                    <><CheckCircle2 className="h-4 w-4 text-emerald-500" aria-hidden /><span className="text-xs text-success-strong">{t('welcome.modelReady')}</span></>
+                    <><CheckCircle2 className="h-4 w-4 text-success-strong" aria-hidden /><span className="text-xs text-success-strong">{t('welcome.modelReady')}</span></>
                   ) : (
                     <><AlertCircle className="h-4 w-4 text-warning-strong" aria-hidden /><span className="text-xs text-warning-strong">{modeStatus.blockedReason}</span></>
                   )}
@@ -537,7 +537,7 @@ export default function WelcomeGuide({ onComplete }: WelcomeGuideProps) {
         return (
           <div className="flex flex-col items-center text-center">
             <div className="mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500/10">
-              <CheckCircle2 className="h-8 w-8 text-emerald-500" />
+              <CheckCircle2 className="h-8 w-8 text-success-strong" />
             </div>
             <h2 className="text-xl font-bold">{t('welcome.readyTitle')}</h2>
             <p className="mt-3 text-sm text-muted-foreground">

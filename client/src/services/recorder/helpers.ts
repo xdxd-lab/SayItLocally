@@ -191,3 +191,15 @@ export function computeProcessingTimeoutMs(
   }
   return timeout
 }
+
+/**
+ * [自訂] getUserMedia 開不了麥克風時的錯誤名稱。訊息由系統的 WebView 決定，例如權限被拒是
+ * 「The request is not allowed by the user agent…」，沒有提到 microphone，只能看名稱。
+ */
+const MICROPHONE_ERROR_NAMES = new Set([
+  'NotAllowedError', 'NotFoundError', 'NotReadableError', 'OverconstrainedError', 'SecurityError', 'AbortError',
+])
+
+export function isMicrophoneError(error: unknown): boolean {
+  return MICROPHONE_ERROR_NAMES.has(String((error as { name?: unknown } | null)?.name))
+}

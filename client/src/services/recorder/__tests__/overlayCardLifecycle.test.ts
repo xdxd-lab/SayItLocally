@@ -315,6 +315,49 @@ describe('懸浮窗卡片的生命週期', () => {
     })
   })
 
+  it('[自訂] 處理中會續期 Esc；已經不能取消就停，不再接管', () => {
+    let cancelable = true
+    const service = newService()
+    service.showThinking(300, 7, { cancelable: () => cancelable })
+    const calls = () => mocks.setEscapeActionMode.mock.calls.length
+    vi.advanceTimersByTime(200_000)
+    // 原生端 2 分鐘就過期，兩次之間必須明顯小於它
+    expect(calls()).toBeGreaterThanOrEqual(5)
+    expect(new Set(mocks.setEscapeActionMode.mock.calls.map((call) => call.join()))).toEqual(new Set(['cancel_processing,7']))
+
+    cancelable = false
+    const before = calls()
+    vi.advanceTimersByTime(60_000)
+    cancelable = true
+    vi.advanceTimersByTime(300_000)
+    expect(calls()).toBe(before)
+  })
+
+  it.each<[string, (service: OverlayService) => unknown]>([
+    ['收起', (service) => service.hide()],
+    ['即將貼上', (service) => service.disableEscapeAction()],
+    ['結果卡', (service) => service.showFallback('文字', 'not_editable', 7)],
+    ['失敗卡', (service) => service.showFailure({ title: 'x', recovery: 'none', token: 7 })],
+    ['等遲到結果', (service) => service.showAwaitingLateResult(15, 7)],
+    ['新的錄音', (service) => service.showWaiting(8)],
+    ['新的處理', (service) => service.showThinking(3, 8)],
+  ])('[自訂] 離開處理（%s）就停止續期，不等下一次檢查', (_name, leave) => {
+    const service = newService()
+    service.showThinking(300, 7, { cancelable: () => true })
+    vi.advanceTimersByTime(100_000)
+    leave(service)
+    mocks.setEscapeActionMode.mockClear()
+    vi.advanceTimersByTime(300_000)
+    expect(mocks.setEscapeActionMode.mock.calls).not.toContainEqual(['cancel_processing', 7])
+    service.hide()
+  })
+
+  it('[自訂] PTT Lab 的預覽（token=0）不續期', () => {
+    newService().showThinking(3, 0, { cancelable: () => true })
+    vi.advanceTimersByTime(300_000)
+    expect(escapeModes()).toEqual(['off'])
+  })
+
   it('卡片收起後不再把上一張的標題帶進新的下發', () => {
     const service = newService()
     service.showFailure({ title: 'recorder.recognitionFailedTitle', detail: '餘額不足', recovery: 'none', token: 8 })

@@ -911,6 +911,9 @@ fn main() {
             commands::audio::protect_playing_recording, // [自訂] S71
             commands::audio::renew_playing_recording,
             commands::audio::release_playing_recording,
+            commands::recordings::recording_retention, // [自訂] SC-93
+            commands::recordings::recordings_stored,
+            commands::recordings::recordings_delete,
             // Audio output mute (錄音期間靜音系統輸出，防回採)
             commands::audio_mute::mute_system_output,
             commands::audio_mute::restore_system_output,
@@ -931,7 +934,6 @@ fn main() {
             commands::shortcuts::end_shortcut_capture,
             // Export
             commands::export::save_text_export,
-            commands::export::save_export_bundle,
             commands::export::save_full_export,
             // Backup / Restore (配置與全部資料的匯入匯出)
             commands::backup::get_backup_directory,
@@ -1010,6 +1012,11 @@ fn main() {
             models::registry::set_models_dir,
             models::local_asr::local_transcribe,
             models::local_asr::local_transcribe_raw,
+            // [自訂] 即時字幕，只在本機辨識；不同於上面已停用的雲端串流指令。
+            models::local_stream::local_stream_open,
+            models::local_stream::local_stream_feed,
+            models::local_stream::local_stream_finish,
+            models::local_stream::local_stream_cancel,
             models::local_asr::preload_local_model,
             models::local_asr::unload_local_model,
             models::local_asr::set_local_model_idle_unload,

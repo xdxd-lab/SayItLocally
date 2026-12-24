@@ -10,6 +10,7 @@ import { displayShortcut } from '@/lib/shortcutKeys'
 import { formatCompactNumber } from '@/lib/compactNumber'
 import { homeShortcutHint, statsVisibility } from '@/lib/localGuidance'
 import HistoryOffNotice from '@/components/HistoryOffNotice'
+import RecordingKeptNotice from '@/components/RecordingKeptNotice'
 import { useT } from '@/i18n/useT'
 import BrandBanner from '@/components/BrandBanner'
 // [自訂] 啟動公告已註解停用（日後移除）：
@@ -124,6 +125,8 @@ export default function Home() {
       </p>
 
       {/* [自訂] 啟動公告已註解停用（日後移除）：<NoticeBanner /> */}
+
+      <RecordingKeptNotice className="mb-6" />
 
       {showHistoryOff && (
         <HistoryOffNotice className="mb-6" messageKey={showStats ? 'home.statsPaused' : 'home.statsOff'} />

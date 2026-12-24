@@ -204,8 +204,8 @@ export class MicLevelMonitor {
       this.micMutedAutoCancelId = null
       if (!this.host.isRunCurrent(runId) || !this.osMicMuted) return
       if (this.host.getState() === 'idle' && this.host.isStarting()) {
-        // 防禦：這個計時器現在只在收到音訊幀後才排，理論上必定已在 recording。
-        // 萬一將來又從「採集就緒前」的路徑呼叫，也不要在這裡直接放棄。
+        // [自訂] 麥克風比 provider 早開，等模型載入時就會走到這裡：警告照常顯示，
+        // 等載入完、進入 recording 再取消，不能在這裡直接放棄。
         this.micMutedAutoCancelId = setTimeout(closeWhenReady, 100)
         return
       }

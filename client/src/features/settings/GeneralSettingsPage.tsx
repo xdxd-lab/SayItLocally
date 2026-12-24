@@ -8,8 +8,9 @@ import { Info } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { Feedback } from '@/components/ui/feedback'
 import { Modal } from '@/components/ui/modal'
-import { shortensRetention } from '@/lib/retention'
+import { KEEP_FOREVER, shortensRetention } from '@/lib/retention'
 import { createSaveGuard, type GuardedSave } from '@/lib/saveOrRevert'
 import { Tooltip } from '@/components/ui/tooltip'
 import type { MicEndpoint } from '@/services/audio'
@@ -22,6 +23,7 @@ import { Segmented } from '@/components/ui/segmented'
 import AppSection from './AppSection'
 import BackupSection from './BackupSection'
 import CorruptDbCopiesSection from './CorruptDbCopiesSection'
+import StoredRecordingsSection from './StoredRecordingsSection'
 import { forgetAllHistoryEdits } from '@/stores/historyEdits'
 import { canConfirmHistoryClear, HISTORY_CLEAR_DELAY_MS } from './historyClearConfirmation'
 // [自訂] S18／S35 WebDAV 設定區塊已註解停用：import WebDavSection from './WebDavSection'
@@ -33,7 +35,7 @@ import { t, type LanguagePreference, type TranslationKey } from '@/i18n'
 import { useT } from '@/i18n/useT'
 import { getLanguagePreference, switchLanguage } from '@/stores/language'
 import { IS_MAC } from '@/lib/platform'
-import { HISTORY_SETTINGS_ID, settingsSectionFromState } from '@/lib/localGuidance'
+import { HISTORY_SETTINGS_ID, RECORDING_SETTINGS_ID, settingsSectionFromState } from '@/lib/localGuidance'
 import { MacPermissionsPanel } from '@/components/MacPermissionsPanel'
 
 /** 語言名一律用該語言自己的寫法（English / 簡體中文），不做翻譯 —— 看不懂當前
@@ -52,7 +54,7 @@ function ShortcutLabel({ label, help }: { label: string; help: string }) {
         <Info
           role="img"
           aria-label={t('settings.helpAria', { label })}
-          className="h-3.5 w-3.5 shrink-0 cursor-help text-muted-foreground/50 transition-colors hover:text-muted-foreground"
+          className="h-3.5 w-3.5 shrink-0 cursor-help text-muted-foreground transition-colors hover:text-foreground"
         />
       </Tooltip>
     </span>
@@ -80,7 +82,9 @@ export default function GeneralSettingsPage() {
   const [pttKey, setPttKey] = useState(() => getDefault<string>('shortcutPTT', ''))
   const [handsFreeKey, setHandsFreeKey] = useState(() => getDefault<string>('shortcutHandsFree', ''))
   const [aiToggleKey, setAiToggleKey] = useState('')
-  const [historyEnabled, setHistoryEnabled] = useState(true)
+  // [自訂] SC-93：歷史與錄音三項一起讀，讀到之前與讀不到時都不顯示開關，免得把「不知道」顯示成「已關閉」
+  const [retentionState, setRetentionState] = useState<'loading' | 'ready' | 'failed'>('loading')
+  const [historyEnabled, setHistoryEnabled] = useState(() => getDefault('historyEnabled', false))
   const [historyBusy, setHistoryBusy] = useState(false)
   const [saveErrorIn, setSaveErrorIn] = useState<SettingsGroup | null>(null)
   const [historyError, setHistoryError] = useState<TranslationKey | null>(null)
@@ -98,8 +102,9 @@ export default function GeneralSettingsPage() {
     )
     return () => window.clearTimeout(timer)
   }, [historyClearReadyAt])
-  const [audioRetentionEnabled, setAudioRetentionEnabled] = useState(true)
-  const [audioRetentionDays, setAudioRetentionDays] = useState(30)
+  const [audioRetentionEnabled, setAudioRetentionEnabled] = useState(() => getDefault('audioRetentionEnabled', false))
+  /** null：存著的值讀不到或不是有效選項，這時背景清理不會刪除錄音。 */
+  const [audioRetentionDays, setAudioRetentionDays] = useState<number | null>(() => getDefault('audioRetentionDays', 7))
   const [pendingRetentionDays, setPendingRetentionDays] = useState<number | null>(null)
   const [logRetentionDays, setLogRetentionDays] = useState(30)
   const [readySoundEnabled, setReadySoundEnabled] = useState(true)
@@ -129,6 +134,19 @@ export default function GeneralSettingsPage() {
     canvas: () => canvasRef.current,
   }), [])
 
+  const loadRetention = async () => {
+    try {
+      const status = await bridge.recordingRetention()
+      setHistoryEnabled(status.historyEnabled)
+      setAudioRetentionEnabled(status.recordingsEnabled)
+      setAudioRetentionDays(status.days)
+      setRetentionState('ready')
+    } catch {
+      setRetentionState('failed')
+    }
+  }
+  const retentionReady = ready && retentionState === 'ready'
+
   useEffect(() => {
     let cancelled = false
     // 開關類設定：先把值全部取回，再在同一個同步塊裡一次性落值 + 置 ready，讓 React
@@ -136,25 +154,19 @@ export default function GeneralSettingsPage() {
     // 每項自帶 catch 兜底：Promise.all 是 fail-fast，只要一項 reject 就會在其餘項
     // 還沒回來時提前放行 ready。也不用 rAF，避免 setReady 與賦值分到不同批次。
     void (async () => {
-      const [launch, mute, clip, history, retention, readySound, audioDays, logDays] = await Promise.all([
+      const [launch, mute, clip, readySound, logDays] = await Promise.all([
         bridge.getAutoLaunch().catch(() => false),
         getSetting('muteSystemAudioWhileRecording', false).catch(() => false),
         getSetting('protectClipboard', true).catch(() => true),
-        getSetting('historyEnabled', false).catch(() => false),
-        getSetting('audioRetentionEnabled', false).catch(() => false),
         getSetting('readySoundEnabled', true).catch(() => true),
-        getSetting('audioRetentionDays', -1).catch(() => -1),
         getSetting('logRetentionDays', 30).catch(() => 30),
+        loadRetention(),
       ])
       if (cancelled) return
       setAutoLaunch(Boolean(launch))
       setMuteSystemAudio(Boolean(mute))
       setProtectClipboard(Boolean(clip))
-      setHistoryEnabled(Boolean(history))
-      setAudioRetentionEnabled(Boolean(retention))
       setReadySoundEnabled(Boolean(readySound))
-      const ad = Number(audioDays)
-      if (ad === 7 || ad === 30 || ad === 90 || ad === -1) setAudioRetentionDays(ad)
       const ld = Number(logDays)
       if (ld === 7 || ld === 15 || ld === 30 || ld === 90) setLogRetentionDays(ld)
       setReady(true)
@@ -302,7 +314,7 @@ export default function GeneralSettingsPage() {
   }
   // [自訂] 縮短保留時長後，背景清理最慢 15 分鐘就會永久刪除過期的錄音，所以先確認
   const requestAudioRetentionDays = (value: number) => {
-    if (shortensRetention(audioRetentionDays, value)) setPendingRetentionDays(value)
+    if (shortensRetention(audioRetentionDays ?? KEEP_FOREVER, value)) setPendingRetentionDays(value)
     else void handleAudioRetentionDaysChange(value)
   }
   const handleLogRetentionDaysChange = async (value: number) => {
@@ -486,8 +498,16 @@ export default function GeneralSettingsPage() {
                 <h2 id="settings-history-heading" className="text-lg font-semibold">{t('settings.history.title')}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">{t('settings.history.desc')}</p>
               </div>
-              <Switch labelledBy="settings-history-heading" checked={historyEnabled} onChange={() => void toggleHistoryEnabled()} disabled={historyBusy || retainedHistory !== null} noAnimation={!animate} hidden={!ready} />
+              <Switch labelledBy="settings-history-heading" checked={historyEnabled} onChange={() => void toggleHistoryEnabled()} disabled={historyBusy || retainedHistory !== null} noAnimation={!animate} hidden={!retentionReady} />
             </div>
+            {retentionState === 'failed' && (
+              <Feedback
+                className="mt-3"
+                tone="error"
+                message={t('settings.history.readFailed')}
+                actions={[{ label: t('common.retry'), onClick: () => void loadRetention() }]}
+              />
+            )}
             {historyError && <p role="alert" className="mt-3 text-sm text-destructive-strong">{t(historyError)}</p>}
             {retainedHistory && (
               <Modal
@@ -526,26 +546,33 @@ export default function GeneralSettingsPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card id={RECORDING_SETTINGS_ID}>
           <CardContent className="p-6">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 id="settings-audio-heading" className="text-lg font-semibold">{t('settings.audio.title')}</h2>
                 <p className="mt-1 text-sm text-muted-foreground">{t('settings.audio.desc')}</p>
                 {/* [自訂] 錄音跟著歷史記錄保存，只開這一項不會留下任何檔案 */}
-                {ready && audioRetentionEnabled && !historyEnabled && (
+                {retentionReady && audioRetentionEnabled && !historyEnabled && (
                   <p className="mt-1 text-sm text-warning-strong">{t('settings.audio.needsHistory')}</p>
                 )}
               </div>
-              <Switch labelledBy="settings-audio-heading" checked={audioRetentionEnabled} onChange={() => void toggleAudioRetention()} noAnimation={!animate} hidden={!ready} />
+              <Switch labelledBy="settings-audio-heading" checked={audioRetentionEnabled} onChange={() => void toggleAudioRetention()} noAnimation={!animate} hidden={!retentionReady} />
             </div>
-            {audioRetentionEnabled && (
+            {retentionReady && audioRetentionEnabled && (
               <div className="mt-4 flex flex-col gap-2 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
-                <label className="text-sm text-muted-foreground">{t('settings.audio.retentionLabel')}</label>
-                <div className="shrink-0" style={ready ? undefined : { visibility: 'hidden' }}>
+                <div>
+                  <p className="text-sm text-muted-foreground">{t('settings.audio.retentionLabel')}</p>
+                  {(audioRetentionDays === KEEP_FOREVER || audioRetentionDays === null) && (
+                    <p className="mt-1 text-sm text-warning-strong">
+                      {t(audioRetentionDays === null ? 'settings.audio.invalidDays' : 'settings.audio.foreverNote')}
+                    </p>
+                  )}
+                </div>
+                <div className="shrink-0">
                   <Segmented
                     label={t('settings.audio.retentionLabel')}
-                    value={audioRetentionDays}
+                    value={audioRetentionDays ?? 0}
                     options={([{ value: 7, labelKey: 'settings.retention.7d' }, { value: 30, labelKey: 'settings.retention.1m' }, { value: 90, labelKey: 'settings.retention.3m' }, { value: -1, labelKey: 'settings.retention.forever' }] as const satisfies readonly { value: number; labelKey: TranslationKey }[]).map((opt) => ({ value: opt.value, label: t(opt.labelKey) }))}
                     onChange={requestAudioRetentionDays}
                     animated={animate}
@@ -555,6 +582,7 @@ export default function GeneralSettingsPage() {
               </div>
             )}
             {saveError('audio')}
+            <StoredRecordingsSection saving={historyEnabled && audioRetentionEnabled} />
             {pendingRetentionDays !== null && (
               <ConfirmDialog
                 title={t('settings.audio.shortenTitle')}

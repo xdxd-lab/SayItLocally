@@ -23,13 +23,6 @@ pub struct ExportFilter {
 }
 
 #[derive(Deserialize)]
-pub struct ExportBundlePayload {
-    #[serde(rename = "defaultPath")]
-    pub default_path: String,
-    pub files: Vec<ExportFile>,
-}
-
-#[derive(Deserialize)]
 pub struct ExportFile {
     pub name: String,
     pub content: String,
@@ -172,33 +165,6 @@ fn write_text_export(storage: &Storage, payload: &TextExportPayload) -> Result<s
     }
     fs::write(&path, content).map_err(|e| e.to_string())?;
     Ok(path)
-}
-
-fn write_export_bundle(storage: &Storage, payload: &ExportBundlePayload) -> Result<std::path::PathBuf, String> {
-    let files = prepare_files(storage, &payload.files)?;
-    let path = resolve_export_path(&payload.default_path)?;
-    check_export_extension(&path, &["zip"])?;
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-
-    let file = fs::File::create(&path).map_err(|e| e.to_string())?;
-    let mut zip = zip::ZipWriter::new(file);
-    for (name, content) in &files {
-        super::archive::write_deflated_entry(&mut zip, name, content.as_bytes())?;
-    }
-
-    zip.finish().map_err(|e| e.to_string())?;
-    Ok(path)
-}
-
-#[tauri::command]
-pub fn save_export_bundle(payload: ExportBundlePayload, storage: tauri::State<'_, Storage>) -> Result<Option<String>, String> {
-    let path = write_export_bundle(storage.inner(), &payload)?;
-    let abs = fs::canonicalize(&path).unwrap_or(path);
-    let abs_str = abs.to_string_lossy().to_string();
-    let clean = abs_str.strip_prefix(r"\\?\").unwrap_or(&abs_str).to_string();
-    Ok(Some(clean))
 }
 
 /// 完整匯出：JSON 檔案 + 音訊目錄，帶進度事件
@@ -347,12 +313,9 @@ mod sc56_tests {
         // Nothing is created for an in-memory database, not even the missing folder.
         let missing = dir.join("missing");
         let text = TextExportPayload { default_path: missing.join("h.json").to_string_lossy().into(), content: history.clone(), filters: None };
-        let bundle = ExportBundlePayload { default_path: missing.join("b.zip").to_string_lossy().into(), files: vec![] };
         assert_eq!(write_text_export(&memory, &text), Err(crate::storage::VOLATILE_EXPORT_ERROR.into()));
-        assert_eq!(write_export_bundle(&memory, &bundle), Err(crate::storage::VOLATILE_EXPORT_ERROR.into()));
         assert!(!missing.exists());
         assert!(write_text_export(&disk, &text).unwrap().is_file());
-        assert!(write_export_bundle(&disk, &bundle).unwrap().is_file());
 
         // The hotword export keeps every word, even one that is a whole path.
         let hotwords = json!({

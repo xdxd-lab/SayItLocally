@@ -23,6 +23,20 @@ static OLLAMA_CLIENT: once_cell::sync::Lazy<Result<reqwest::Client, String>> =
             .map_err(|e| format!("Failed to build the local Ollama HTTP client: {}", e))
     });
 
+/// /api/generate 的請求內容，校對與連線測試共用。一律帶頂層的 `"think": false`。
+///
+/// 會思考的模型（例如 Qwen3）預設會先想一段才回答，改錯字用不到，只會多等幾秒。
+/// 依 Ollama 原始碼（v0.9.0 與目前的 main），只有要求開啟思考、模型卻不支援時才會報錯，
+/// 傳 `false` 不會。更早的版本不認得這個欄位，會直接忽略。無法關閉思考的模型改用最低一級。
+fn request_body(model: &str, prompt: &str) -> serde_json::Value {
+    serde_json::json!({
+        "model": model,
+        "stream": false,
+        "think": false,
+        "prompt": prompt
+    })
+}
+
 /// 呼叫 Ollama 進行文本校對
 pub async fn polish(
     text: &str,
@@ -50,11 +64,7 @@ pub async fn polish(
         &config.model
     };
 
-    let body = serde_json::json!({
-        "model": model,
-        "stream": false,
-        "prompt": combined
-    });
+    let body = request_body(model, &combined);
 
     // [自訂] S38：不走代理、不跟隨轉址
     let client = OLLAMA_CLIENT
@@ -161,11 +171,7 @@ pub async fn test_connection(config: &AiProviderConfig) -> TestResult {
 
     let prompt = "Reply with OK only. Do not output anything else.";
 
-    let body = serde_json::json!({
-        "model": model,
-        "stream": false,
-        "prompt": prompt
-    });
+    let body = request_body(model, prompt);
 
     // [自訂] S38：不走代理、不跟隨轉址
     let client = match OLLAMA_CLIENT.as_ref() {
@@ -254,5 +260,19 @@ fn normalize_url(url: &str) -> String {
         format!("{}/generate", trimmed)
     } else {
         format!("{}/api/generate", trimmed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::request_body;
+
+    /// `think` 必須是頂層的布林值，放進 `options` 裡 Ollama 不會理會。
+    #[test]
+    fn request_turns_thinking_off_at_the_top_level() {
+        assert_eq!(
+            request_body("qwen3:4b", "hi"),
+            serde_json::json!({ "model": "qwen3:4b", "stream": false, "think": false, "prompt": "hi" })
+        );
     }
 }

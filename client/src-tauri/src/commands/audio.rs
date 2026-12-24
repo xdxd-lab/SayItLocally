@@ -246,7 +246,7 @@ fn wait_for_recording_deletion(lock: &RwLock<()>) -> RwLockWriteGuard<'_, ()> {
 }
 
 // [自訂] S61 / S71：只列舉錄音根目錄的普通 WAV，不跟隨符號連結。
-fn recording_paths(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
+pub(super) fn recording_paths(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
     match fs::symlink_metadata(dir) {
         Ok(info) if info.is_dir() => {}
         Ok(_) => return Err(std::io::Error::other("Recording directory is not a regular directory")),

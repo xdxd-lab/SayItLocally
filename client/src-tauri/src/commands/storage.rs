@@ -112,7 +112,7 @@ pub fn history_count(query: Option<Value>, storage: State<Storage>) -> Result<i6
 }
 
 #[tauri::command]
-pub async fn history_add(record: Value, app: AppHandle) -> Result<(), String> {
+pub async fn history_add(mut record: Value, app: AppHandle) -> Result<bool, String> {
     tokio::task::spawn_blocking(move || {
         // [自訂] S61：關閉歷史後擋下之前已開始辨識、尚未寫入的結果。
         let _recordings = super::audio::lock_recordings();
@@ -121,13 +121,40 @@ pub async fn history_add(record: Value, app: AppHandle) -> Result<(), String> {
         if storage.get("historyEnabled", None).as_bool() != Some(true) {
             return Err("History is disabled".into());
         }
-        storage.history_add(&record).map_err(|e| e.to_string())
+        let recording_kept = keep_existing_recording(&mut record, recording_exists);
+        storage.history_add(&record).map_err(|e| e.to_string())?;
+        Ok(recording_kept)
     }).await.map_err(|e| e.to_string())?
+}
+
+fn recording_exists(path: &str) -> bool {
+    super::audio::audio_file_exists(path.to_owned())
+}
+
+// [自訂] SC-93：錄音在停止時就存好，記錄要等辨識完才寫。中間若刪除了所有錄音，記錄就不能再指向它。
+// 回傳 false 表示錄音已經不在。
+fn keep_existing_recording(record: &mut Value, exists: impl Fn(&str) -> bool) -> bool {
+    let missing = record.get("audioFilePath").and_then(Value::as_str).is_some_and(|path| !exists(path));
+    if let (true, Some(record)) = (missing, record.as_object_mut()) {
+        record.remove("audioFilePath");
+    }
+    !missing
 }
 
 #[tauri::command]
 pub fn history_update(id: String, patch: Value, storage: State<Storage>) -> Result<(), String> {
-    storage.history_update(&id, &patch).map_err(history_update_error)
+    update_history(&storage, &id, &patch, recording_exists)
+}
+
+// [自訂] SC-93：錄音晚存好時才補路徑，這時它可能已隨「刪除所有錄音」刪掉。寫入後再檢查，
+// 才不會漏掉寫入途中的刪除：刪除會在移除檔案後再清一次連結。
+fn update_history(storage: &Storage, id: &str, patch: &Value, exists: impl Fn(&str) -> bool) -> Result<(), String> {
+    storage.history_update(id, patch).map_err(history_update_error)?;
+    if patch.get("audioFilePath").and_then(Value::as_str).is_some_and(|path| !exists(path)) {
+        storage.history_update(id, &serde_json::json!({ "audioFilePath": null })).map_err(history_update_error)?;
+        return Err("RECORDING_NOT_FOUND".into());
+    }
+    Ok(())
 }
 
 /// [自訂] 「記錄不存在」要和其他資料庫錯誤分開：前端只在確定沒有記錄時，才刪掉晚到的錄音。
@@ -289,6 +316,29 @@ mod retention_tests {
         clear_confirmed_history(&storage, 2, 0, vec![], |_| unreachable!()).unwrap();
         assert_eq!(storage.retained_history_count().unwrap(), 0);
         assert_eq!(storage.get("stats", None)["totalChars"], 0);
+    }
+
+    #[test]
+    fn a_record_written_after_its_recording_was_deleted_does_not_point_to_it() {
+        let mut record = serde_json::json!({ "id": "a", "asrText": "文字", "audioFilePath": "a.wav" });
+        assert!(keep_existing_recording(&mut record, |_| true));
+        assert_eq!(record["audioFilePath"], "a.wav");
+        assert!(!keep_existing_recording(&mut record, |_| false));
+        assert_eq!(record, serde_json::json!({ "id": "a", "asrText": "文字" }));
+        assert!(keep_existing_recording(&mut record, |_| unreachable!()));
+    }
+
+    #[test]
+    fn a_late_recording_path_is_dropped_when_the_file_is_gone() {
+        let storage = Storage::new(PathBuf::from(":memory:")).unwrap();
+        storage.history_add(&serde_json::json!({ "id": "a", "asrText": "文字" })).unwrap();
+        let path = || storage.history_list(None, false, None, None)[0].get("audioFilePath").cloned();
+        let patch = serde_json::json!({ "audioFilePath": "a.wav" });
+        assert_eq!(update_history(&storage, "a", &patch, |_| false).unwrap_err(), "RECORDING_NOT_FOUND");
+        assert_eq!(path(), Some(Value::Null));
+        update_history(&storage, "a", &patch, |_| true).unwrap();
+        assert_eq!(path(), Some(Value::from("a.wav")));
+        update_history(&storage, "a", &serde_json::json!({ "llmText": "改過" }), |_| unreachable!()).unwrap();
     }
 
     #[test]

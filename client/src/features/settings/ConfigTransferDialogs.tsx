@@ -36,7 +36,7 @@ function IconTile({ children, tone = 'default' }: { children: ReactNode; tone?: 
   const warning = tone === 'warning'
   return (
     <span
-      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${warning ? 'border-warning/25 bg-warning/10 text-warning' : 'border-border/70 bg-muted/60 text-foreground/70'
+      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${warning ? 'border-warning/25 bg-warning/10 text-warning-strong' : 'border-border/70 bg-muted/60 text-foreground/70'
         }`}
     >
       {children}
@@ -95,7 +95,7 @@ function DialogShell({
               type="button"
               onClick={onClose}
               aria-label={t('configTransfer.close')}
-              className="-mr-1.5 -mt-1 shrink-0 rounded-lg p-1.5 text-muted-foreground/50 transition-colors hover:bg-accent hover:text-foreground"
+              className="-mr-1.5 -mt-1 shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             >
               <X className="h-4 w-4" />
             </button>
@@ -254,7 +254,7 @@ function EmptyRow({ children }: { children: ReactNode }) {
 function WarningNote({ children }: { children: ReactNode }) {
   return (
     <div className="flex items-start gap-2 rounded-xl border border-warning/25 bg-warning/[0.07] px-3.5 py-2.5 text-xs leading-relaxed text-foreground/75">
-      <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0 text-warning" />
+      <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0 text-warning-strong" />
       <span className="min-w-0">{children}</span>
     </div>
   )
@@ -682,7 +682,7 @@ export function ImportDoneDialog() {
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/60 p-6 backdrop-blur-sm">
       <div className="animate-fade-in-scale w-[320px] rounded-2xl border border-border bg-card p-6 text-center shadow-2xl">
         <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-success/10">
-          <Check className="h-5 w-5 text-success" strokeWidth={2.5} />
+          <Check className="h-5 w-5 text-success-strong" strokeWidth={2.5} />
         </span>
         <h3 className="mt-3 text-[15px] font-semibold">{t('configTransfer.importDone')}</h3>
         <p className="mt-1.5 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">

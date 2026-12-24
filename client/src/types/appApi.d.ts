@@ -148,7 +148,7 @@ export interface AppAPI {
     keyword?: string
     favoriteOnly?: boolean
   }) => Promise<number>
-  historyAdd: (record: unknown) => Promise<void>
+  historyAdd: (record: unknown) => Promise<boolean>
   historyUpdate: (id: string, patch: Record<string, unknown>) => Promise<void>
   historyDelete: (id: string) => Promise<void>
   historySetFavorite: (id: string, favorite: boolean) => Promise<void>
@@ -156,10 +156,6 @@ export interface AppAPI {
     defaultPath: string
     content: string
     filters?: Array<{ name: string; extensions: string[] }>
-  }) => Promise<string | null>
-  saveExportBundle: (payload: {
-    defaultPath: string
-    files: Array<{ name: string; content: string }>
   }) => Promise<string | null>
   notifyShortcutsChanged: () => void
   testShortcut: (accelerator: string) => Promise<{ valid: boolean }>

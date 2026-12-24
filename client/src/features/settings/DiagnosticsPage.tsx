@@ -56,11 +56,11 @@ interface GgufDiagnostics {
 }
 
 function StatusIcon({ status }: { status: HealthStatus }) {
-  if (status === 'ok') return <CheckCircle2 className="h-4 w-4 text-green-500" />
-  if (status === 'error') return <XCircle className="h-4 w-4 text-red-500" />
+  if (status === 'ok') return <CheckCircle2 className="h-4 w-4 text-success-strong" />
+  if (status === 'error') return <XCircle className="h-4 w-4 text-destructive-strong" />
   // 未開啟：灰色「關閉」圖示，明確區別於「正常（綠勾）」和「失敗（紅叉）」
-  if (status === 'disabled') return <CircleSlash className="h-4 w-4 text-muted-foreground/50" />
-  return <MinusCircle className="h-4 w-4 text-muted-foreground/50" />
+  if (status === 'disabled') return <CircleSlash className="h-4 w-4 text-muted-foreground" />
+  return <MinusCircle className="h-4 w-4 text-muted-foreground" />
 }
 
 function levelColor(level: string) {

@@ -22,6 +22,7 @@ import { Tooltip } from '@/components/ui/tooltip'
 import { useSlidingIndicator } from '@/components/ui/useSlidingIndicator'
 import HistoryRecordList from '@/components/history/HistoryRecordList'
 import HistoryOffNotice from '@/components/HistoryOffNotice'
+import RecordingKeptNotice from '@/components/RecordingKeptNotice'
 import { Feedback } from '@/components/ui/feedback'
 import { reprocessedHistoryPatch } from '@/lib/historyText'
 import { recordingToDelete } from '@/lib/recordingToDelete'
@@ -755,6 +756,7 @@ export default function History() {
           actions={[{ label: t('common.retry'), onClick: () => void loadRecords(debouncedKeyword, visibleCount, favoriteOnly) }]}
         />
       )}
+      <RecordingKeptNotice className="mb-3" />
       {historyEnabled === false && (records.length > 0 || listState === 'savingOff') && (
         <HistoryOffNotice className="mb-3" messageKey={records.length > 0 ? 'history.savingOffWithRecords' : 'history.savingOff'} />
       )}

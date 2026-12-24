@@ -326,8 +326,9 @@ export function historyCount(query?: {
   return invoke<number>('history_count', { query })
 }
 
+/** [自訂] SC-93：回傳 false 表示寫入時錄音已被刪除，記錄沒有指向它。 */
 export function historyAdd(record: unknown) {
-  return invoke('history_add', { record })
+  return invoke<boolean>('history_add', { record })
 }
 
 export function historyUpdate(id: string, patch: Record<string, unknown>) {
@@ -359,13 +360,6 @@ export function saveTextExport(payload: {
   filters?: Array<{ name: string; extensions: string[] }>
 }) {
   return invoke<string | null>('save_text_export', { payload })
-}
-
-export function saveExportBundle(payload: {
-  defaultPath: string
-  files: Array<{ name: string; content: string }>
-}) {
-  return invoke<string | null>('save_export_bundle', { payload })
 }
 
 // ─── Shortcuts ───
@@ -551,6 +545,49 @@ export function renewPlayingRecording(token: string) {
 
 export function releasePlayingRecording(token: string) {
   return invoke<void>('release_playing_recording', { token })
+}
+
+// [自訂] SC-93：錄音保存的實際狀態、已存錄音與一次刪除。判斷都在 Rust 端，和存檔、背景清理一致。
+export interface RecordingRetention {
+  historyEnabled: boolean
+  recordingsEnabled: boolean
+  /** 7／30／90 天，-1 為永久。null：讀不到或不是有效選項，錄音不會自動刪除。 */
+  days: number | null
+  cleanupPaused: boolean
+}
+
+export interface StoredRecording {
+  name: string
+  sizeBytes: number
+  favorite: boolean
+  linked: boolean
+}
+
+export interface StoredRecordings {
+  recordings: StoredRecording[]
+  /** 資料庫復原後的保護期間，不能一次刪除。 */
+  protected: boolean
+}
+
+export interface RecordingDeletion {
+  deleted: number
+  failed: number
+  kept: number
+  historyUpdated: boolean
+}
+
+/** 設定頁先改畫面再存檔，離開時可能還沒寫完。先排在這三項的寫入後面，才不會讀到舊的狀態。 */
+export async function recordingRetention() {
+  await Promise.all(['historyEnabled', 'audioRetentionEnabled', 'audioRetentionDays'].map(storeGet))
+  return invoke<RecordingRetention>('recording_retention')
+}
+
+export function recordingsStored() {
+  return invoke<StoredRecordings>('recordings_stored')
+}
+
+export function recordingsDelete(confirmed: string[], includeFavorites: boolean) {
+  return invoke<RecordingDeletion>('recordings_delete', { confirmed, includeFavorites })
 }
 
 // ─── Diagnostics ───

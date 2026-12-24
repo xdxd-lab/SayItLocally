@@ -9,10 +9,61 @@ import { addRuntimeEvent } from '../debugLog'
 import { BufferedProvider } from './BufferedProvider'
 import { polishWithClientAi } from './clientAiPolish'
 import { policyFromSnapshot, resolveAndLogAiOutcome, type AiOutcomeContext } from './aiPolicy'
-import type { TranscriptionCallbacks } from './types'
+import { captionFinishTimeoutMs, LocalCaptions, type LocalEngineSettings } from './localCaptions'
+import type { StartOptions, TranscriptionCallbacks } from './types'
+
+// [自訂] SC-62：四個設定原本逐一往返；改成一起送出，讀到的仍是呼叫當下的最新值。
+// Rust 端的設定佇列照舊依序處理，同一個鍵的讀寫順序不變。
+async function readEngineSettings(): Promise<LocalEngineSettings> {
+  const [modelId, language, accelerator, gpuDevice] = await Promise.all([
+    getSetting('localAsr.modelId', 'sensevoice-small-gguf'),
+    getSetting('localAsr.language', 'auto'),
+    getSetting('localAsr.accelerator', 'auto'),
+    // 必須跟著傳：它是引擎快取 key 的一部分，這裡漏掉就會與預載入的那份不符，
+    // 每次口述都白付一次"卸舊 + 載新 + 預熱"。
+    getSetting('localAsr.gpuDevice', ''),
+  ])
+  return { modelId, language, accelerator, gpuDevice }
+}
 
 export class LocalProvider extends BufferedProvider {
   readonly mode = 'local' as const
+
+  /** [自訂] 這次錄音的即時字幕；沒開時是 null，其餘流程與沒有這個功能時相同。 */
+  private captions: LocalCaptions | null = null
+
+  start(opts: StartOptions): boolean {
+    if (!super.start(opts)) return false
+    this.closeCaptions()
+    if (opts.localCaptions && opts.source !== 'history_reprocess') {
+      const { runId } = opts
+      const live = () => this.isRunCurrent(runId) && this.sessionActive
+      this.captions = new LocalCaptions(readEngineSettings, {
+        onText: (text) => { if (live()) this.callbacks.onPartialASR?.(text) },
+        onLost: () => { if (live()) this.callbacks.onCaptionsLost?.() },
+      })
+    }
+    return true
+  }
+
+  sendAudio(buffer: ArrayBuffer): void {
+    super.sendAudio(buffer)
+    if (this.sessionActive) this.captions?.push(buffer)
+  }
+
+  cancel(): void {
+    super.cancel()
+    this.closeCaptions()
+  }
+
+  protected onRunSkipped(): void {
+    this.closeCaptions()
+  }
+
+  private closeCaptions(): void {
+    this.captions?.close()
+    this.captions = null
+  }
 
   /**
    * 本地模式的"就緒"= 選中的模型已完整下載到本地。
@@ -75,24 +126,15 @@ export class LocalProvider extends BufferedProvider {
     let asrMs: number
 
     try {
-      // [自訂] SC-62：四個設定原本逐一往返；改成一起送出，仍是停止時讀到的最新值。
-      // Rust 端的設定佇列照舊依序處理，同一個鍵的讀寫順序不變。
-      const [modelId, language, accelerator, gpuDevice] = await Promise.all([
-        getSetting('localAsr.modelId', 'sensevoice-small-gguf'),
-        getSetting('localAsr.language', 'auto'),
-        getSetting('localAsr.accelerator', 'auto'),
-        // 必須跟著傳：它是引擎快取 key 的一部分，這裡漏掉就會與預載入的那份不符，
-        // 每次口述都白付一次"卸舊 + 載新 + 預熱"。
-        getSetting('localAsr.gpuDevice', ''),
-      ])
+      const engine = await readEngineSettings()
       if (!this.isRunCurrent(runId)) return
 
-      const result = await bridge.localTranscribeRaw(pcm, {
-        modelId,
-        language,
-        accelerator,
-        gpuDevice,
-      })
+      // [自訂] 收尾期間保留 this.captions，按 Esc 才叫得停
+      const captioned = await this.captions?.finish(engine, pcm.byteLength / 2, captionFinishTimeoutMs(durationSec))
+      if (!this.isRunCurrent(runId)) return
+      this.captions = null
+
+      const result = captioned ?? await bridge.localTranscribeRaw(pcm, engine)
       if (!this.isRunCurrent(runId)) return
       asrText = result.text
       asrMs = result.elapsed_ms

@@ -335,7 +335,7 @@ export default function PromptPresetSection({
                         className="rounded p-1.5 hover:bg-accent"
                         aria-label={t('promptPreset.delete')}
                       >
-                        <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                        <Trash2 className="h-3.5 w-3.5 text-destructive-strong" />
                       </button>
                     )}
                   </div>

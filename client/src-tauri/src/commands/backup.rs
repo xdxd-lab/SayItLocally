@@ -67,6 +67,8 @@ const MACHINE_LOCAL_KEYS: &[&str] = &[
     "selectedMic",
     // [自訂] L-81：「貼上後還原剪貼簿」屬隱私開關，匯入／還原不可把它關掉。
     "protectClipboard",
+    // [自訂] L-113：即時字幕會把說話內容顯示在螢幕上，匯入／還原不可替使用者打開。
+    "localCaptionsEnabled",
 ];
 /// 「配置」檔不匯出/匯入的 app_settings key：本機專屬的那些，加上使用統計（屬於使用資料，不屬於配置）。
 /// 與 MACHINE_LOCAL_KEYS 的包含關係有測試釘住。
@@ -103,6 +105,8 @@ const CONFIG_EXCLUDE: &[&str] = &[
     "selectedMic",
     // [自訂] L-81：「貼上後還原剪貼簿」屬隱私開關，匯入／還原不可把它關掉。
     "protectClipboard",
+    // [自訂] L-113：即時字幕會把說話內容顯示在螢幕上，匯入／還原不可替使用者打開。
+    "localCaptionsEnabled",
 ];
 
 #[derive(Clone, Deserialize)]
@@ -3342,6 +3346,7 @@ mod tests {
             "appSettings": {
                 "aiEnabled": true,
                 "historyEnabled": true,
+                "localCaptionsEnabled": true,
                 "workMode": "server",
                 "autoLaunch": true,
                 "cloudAi.provider": "deepseek",
@@ -3355,6 +3360,7 @@ mod tests {
             apply_config_part(&storage, &data, exclude).unwrap();
             assert_eq!(storage.get("aiEnabled", None), json!(false));
             assert!(storage.get("historyEnabled", None).is_null());
+            assert!(storage.get("localCaptionsEnabled", None).is_null());
             assert!(storage.get("workMode", None).is_null());
             assert!(storage.get("cloudAi.provider", None).is_null());
             assert!(storage.get("cloudAi.apiUrl", None).is_null());

@@ -87,6 +87,22 @@ describe('listening 更新必須始終攜帶佈局判據', () => {
     }
   })
 
+  it('[自訂] 錄音途中字幕失效：明確送出關閉，之後的更新不再帶字幕', () => {
+    const service = new OverlayService(() => 7)
+    service.setStreamingActive(true)
+    service.setStreamingText('即時字幕中')
+    service.dismissStreaming()
+    // 懸浮窗對沒帶到的欄位沿用舊值，所以一定要帶著 false 和空字串
+    expect(payloadsFrom()).toHaveLength(1)
+    expect(payloadsFrom()[0]).toMatchObject({ state: 'listening', streaming: false, streamingText: '' })
+    service.pushListeningBars([3, 5, 8], true)
+    expect(JSON.stringify(payloadsFrom()[1])).not.toContain('streaming')
+
+    mocks.updateOverlay.mockClear()
+    service.dismissStreaming()
+    expect(mocks.updateOverlay, '沒有字幕時不必多送').not.toHaveBeenCalled()
+  })
+
   /**
    * 釘的是"走了統一入口"，不只是"這一版欄位恰好對"。
    *

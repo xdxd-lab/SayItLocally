@@ -48,6 +48,13 @@ fn collection_table(key: &str) -> Option<&'static str> {
     }
 }
 
+/// [自訂] SC-93：一筆歷史記錄與它的錄音。
+pub(crate) struct RecordingLink {
+    pub(crate) id: String,
+    pub(crate) favorite: bool,
+    pub(crate) path: Option<String>,
+}
+
 pub struct Storage {
     pub db: Mutex<Connection>,
     // Drop SQLite before releasing the process lease.
@@ -278,6 +285,16 @@ impl Storage {
             None => Ok(default),
             Some(raw) => serde_json::from_str::<i64>(&raw).map_err(|error| error.to_string()),
         }
+    }
+
+    // [自訂] SC-93：預設關閉的開關。讀不到時回 Err，讓畫面說「讀不到」而不是「已關閉」。
+    pub(crate) fn setting_is_on(&self, key: &str) -> Result<bool, String> {
+        let raw: Option<String> = self.conn().query_row(
+            "SELECT value_json FROM app_settings WHERE key = ?1",
+            params![key],
+            |row| row.get(0),
+        ).optional().map_err(|error| error.to_string())?;
+        Ok(raw.is_some_and(|raw| serde_json::from_str::<bool>(&raw).unwrap_or(false)))
     }
 
     // [自訂] SC-55：只有不存在或空字串才算「未自選」；讀取錯誤或型別不符回 Err，不當成預設。
@@ -534,6 +551,54 @@ impl Storage {
             params![stats, chrono::Utc::now().timestamp_millis()],
         ).map_err(|error| error.to_string())?;
         tx.commit().map_err(|error| error.to_string())
+    }
+
+    // [自訂] SC-93：每筆記錄指到的錄音。路徑以 raw_json 為準，還原歷史時沒有寫 audio_file_path 欄位。
+    pub(crate) fn recording_links(&self) -> Result<Vec<RecordingLink>, String> {
+        let db = self.conn();
+        let mut stmt = db.prepare("SELECT id, favorite, audio_file_path, raw_json FROM history_records")
+            .map_err(|error| error.to_string())?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?, row.get::<_, Option<String>>(2)?, row.get::<_, String>(3)?))
+        }).map_err(|error| error.to_string())?;
+        let mut links = Vec::new();
+        for row in rows {
+            let (id, favorite, column, raw) = row.map_err(|error| error.to_string())?;
+            let record = serde_json::from_str::<Value>(&raw).ok();
+            // 內容壞掉的收藏記錄若連欄位也沒有路徑，就認不出它的錄音，不能當成沒有收藏。
+            if record.is_none() && favorite && column.is_none() {
+                return Err("A favorite history record is unreadable".into());
+            }
+            let field = |key| record.as_ref().and_then(|record| record.get(key));
+            links.push(RecordingLink {
+                id,
+                favorite: favorite || field("favorite").and_then(Value::as_bool) == Some(true),
+                path: field("audioFilePath").and_then(Value::as_str).map(str::to_owned).or(column),
+            });
+        }
+        Ok(links)
+    }
+
+    // [自訂] SC-93：錄音已不在的記錄不再指向它，文字、收藏與統計不變。看不懂的內容不改寫。
+    pub(crate) fn unlink_missing_recordings(&self, exists: impl Fn(&str) -> bool) -> SqlResult<()> {
+        let mut db = self.conn();
+        let tx = db.transaction()?;
+        let rows = tx.prepare("SELECT rowid, raw_json FROM history_records")?
+            .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))?
+            .collect::<SqlResult<Vec<_>>>()?;
+        for (rowid, raw) in rows {
+            let Ok(Value::Object(mut record)) = serde_json::from_str(&raw) else { continue };
+            let missing = record.get("audioFilePath").and_then(Value::as_str).is_some_and(|path| !exists(path));
+            if !missing {
+                continue;
+            }
+            record.remove("audioFilePath");
+            tx.execute(
+                "UPDATE history_records SET audio_file_path = NULL, raw_json = ?1 WHERE rowid = ?2",
+                params![Value::Object(record).to_string(), rowid],
+            )?;
+        }
+        tx.commit()
     }
 
     pub fn history_set_favorite(&self, id: &str, favorite: bool) -> SqlResult<()> {
