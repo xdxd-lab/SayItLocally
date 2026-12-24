@@ -400,6 +400,8 @@
   "appearance.overlayPreview": "懸浮視窗預覽",
   "appearance.showDuration": "顯示按住時長",
   "appearance.showDurationDesc": "關閉後僅顯示波形",
+  "appearance.localCaptions": "即時字幕",
+  "appearance.localCaptionsDesc": "說話時把辨識中的文字顯示在懸浮視窗。說話內容會即時顯示在螢幕上，旁邊的人也看得到，耗電也會增加。字幕只供預覽，貼上的是錄音結束後的最終結果。",
   "appearance.streaming": "串流即時字幕",
   "appearance.streamingDesc": "說話時在懸浮視窗上即時顯示辨識文字",
   "appearance.streamingShortNote": "。僅支援豆包和千問即時辨識，豆包需",

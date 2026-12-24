@@ -419,8 +419,10 @@ impl Progress {
         let tail_text = if tail.is_empty() {
             String::new()
         } else {
-            // 沒切過時，這一塊正是最終結果要用的，放開按鍵後也讓它跑完
-            let cancel = if split { &session.preview } else { &session.abandon };
+            // 沒切過而且話已經停下，這一塊正是最終結果要用的，放開按鍵後也讓它跑完。
+            // 話還沒停的塊會再變長，放開按鍵後就用不到了，跑完只會讓使用者多等
+            let reusable = !split && open.end < region.end();
+            let cancel = if reusable { &session.abandon } else { &session.preview };
             self.decode(decoder, &region, &tail, cancel)?
         };
         let decoded = self.decodes != decodes_before;
@@ -996,6 +998,23 @@ mod tests {
         assert_eq!(text, format!("[{}]", batch[0].len()));
     }
 
+    /// 話說到一半就放開：正在跑的預覽已經用不到，立刻打斷；話停下來之後的那次可以直接取用。
+    #[test]
+    fn finishing_waits_only_for_a_recognition_it_can_reuse() {
+        let session = session();
+        session.preview.cancel();
+
+        let speaking = &speech()[..2 * SR];
+        let (mut d, mut p) = (FakeDecoder::default(), Progress::new("auto"));
+        assert_eq!(p.tick(&mut d, speaking, &session).unwrap_err(), ABORTED);
+        assert!(d.calls.is_empty());
+
+        let paused = speech_with_pauses(1);
+        let text = p.tick(&mut d, &paused, &session).unwrap().unwrap();
+        assert_eq!(p.finish(&mut d, &paused, &session).unwrap(), text);
+        assert_eq!(d.calls.len(), 1, "最終結果直接取用，不再辨識一次");
+    }
+
     /// 連續快速按鍵：新的錄音放棄上一個，舊的不再出字，也不會影響新的。
     #[test]
     fn a_new_session_replaces_the_previous_one() {
@@ -1072,6 +1091,75 @@ mod tests {
         assert!(session.lock().samples.is_empty());
         assert!(session.abandon.is_cancelled());
         assert!(!session.feed(&[0; 32]));
+    }
+
+    /// 真實模型走一遍：照實際速度餵內附音檔，看字幕多久更新一次、放開按鍵後等多久，
+    /// 並確認最終文字與整段辨識相同。只讀模型檔，只印數字。
+    /// 音檔刻意不重複：同一塊裡連續重複的句子模型只會輸出一次，切成幾塊就得到幾句，不能比對。
+    /// `SAYIT_TEST_MODELS_DIR=<目錄> SAYIT_TEST_MODEL=<id> cargo test captions_with_a_real_model -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn captions_with_a_real_model() {
+        let env = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("請設定 {name}"));
+        crate::models::downloader::set_custom_models_dir(Some(env("SAYIT_TEST_MODELS_DIR").into()));
+        let engine = EngineArgs {
+            model_id: env("SAYIT_TEST_MODEL"),
+            language: "auto".into(),
+            accelerator: "auto".into(),
+            gpu_device: String::new(),
+        };
+        gguf_asr::preload(&engine.model_id, &engine.accelerator, &engine.gpu_device).unwrap();
+        let whole = |audio: &[f32]| {
+            let parts: Vec<String> = batch_chunks(audio)
+                .into_iter()
+                .map(|c| gguf_asr::transcribe(&engine.model_id, "auto", "auto", "", &audio[c], SR).unwrap())
+                .collect();
+            assemble_transcript(&parts, "auto")
+        };
+        let english: Vec<f32> = include_bytes!("../../resources/test_en.wav")[46..]
+            .chunks_exact(2)
+            .map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0)
+            .collect();
+        // 停一秒是同一塊；停八秒超過 `CHUNK_LEN`，字幕會先定稿第一句
+        for (pause, chunks) in [(1, 1), (8, 2)] {
+            let audio = [speech(), silence(pause), english.clone()].concat();
+            let region = Region { base: 0, samples: &audio };
+            assert_eq!(region.plan().unwrap().0.len(), chunks);
+            let started = Instant::now();
+            let batch = whole(&audio);
+            let batch_ms = started.elapsed().as_millis();
+
+            let sessions = Sessions::new();
+            let (tx, rx) = mpsc::channel();
+            let id = sessions
+                .open("auto".into(), IDLE_LIMIT, EngineDecoder(engine.clone()), move |_, text| {
+                    let _ = tx.send((Instant::now(), text));
+                })
+                .unwrap();
+            let started = Instant::now();
+            for frame in audio.chunks(SR / 5) {
+                assert!(sessions.feed(id, &pcm(frame)));
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            let released = Instant::now();
+            let text = sessions.finish(id, audio.len()).unwrap();
+            let captions: Vec<(Instant, String)> = rx.try_iter().collect();
+            let gaps: Vec<u128> = captions.windows(2).map(|w| (w[1].0 - w[0].0).as_millis()).collect();
+            println!(
+                "audio={}s chunks={chunks} whole={}ms first={:?} captions={} gap_max={:?} final={}ms chars={}/{}",
+                audio.len() / SR,
+                batch_ms,
+                captions.first().map(|(at, _)| (*at - started).as_millis()),
+                captions.len(),
+                gaps.iter().max(),
+                released.elapsed().as_millis(),
+                text.chars().count(),
+                batch.chars().count(),
+            );
+            assert!(!captions.is_empty() && !text.is_empty());
+            assert!(text == batch, "字幕的最終文字與整段辨識不同");
+        }
+        gguf_asr::unload();
     }
 
     /// 日誌與錯誤只能有長度、次數與耗時；音訊與文字也不寫檔。

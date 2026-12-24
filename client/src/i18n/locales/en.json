@@ -400,6 +400,8 @@
   "appearance.overlayPreview": "Overlay preview",
   "appearance.showDuration": "Show elapsed time",
   "appearance.showDurationDesc": "Turn this off to show only the waveform",
+  "appearance.localCaptions": "Live captions",
+  "appearance.localCaptionsDesc": "Shows the recognized words on the overlay while you speak. What you say appears on screen, where people nearby can read it, and it uses more power. Captions are only a preview; the final result after recording is what gets pasted.",
   "appearance.streaming": "Live captions",
   "appearance.streamingDesc": "Shows the transcript on the overlay while you speak",
   "appearance.streamingShortNote": ". Works with Doubao and Qwen realtime ASR; for Doubao, ",

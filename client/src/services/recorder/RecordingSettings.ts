@@ -34,6 +34,8 @@ export interface RecordingSettings {
   language: string
   /** 是否開啟流式即時顯示（識別過程中把中間結果即時顯示在懸浮窗）。預設關閉。 */
   streamingDisplay: boolean
+  /** [自訂] 本機即時字幕，預設關閉。與上面只給雲端辨識用的 streamingDisplay 是兩個設定。 */
+  localCaptions: boolean
 }
 
 /** 第一次讀回儲存之前用的值。 */
@@ -54,5 +56,6 @@ export function defaultRecordingSettings(): RecordingSettings {
     injectHotwords: false,
     language: '',
     streamingDisplay: false,
+    localCaptions: false,
   }
 }

@@ -682,6 +682,11 @@ export class RecorderOrchestrator {
     this.settings.streamingDisplay = next
   }
 
+  /** [自訂] 僅更新「即時字幕」開關快取。錄音中切換從下一次錄音開始生效。 */
+  setLocalCaptionsCache(next: boolean) {
+    this.settings.localCaptions = next
+  }
+
   /** 錄音開始時即時判定是否啟用流式字幕氣泡（讀最新的開關/供應商/WorkspaceId，避免快取過期）。
    *  判據統一交給 isStreamingDisplayReady：doubao_v2 與 qwen_audio_stream 直接可用，
    *  qwen_realtime 還要配 WorkspaceId；qwen3-asr-flash 等非流式模型不啟用。 */
@@ -716,6 +721,7 @@ export class RecorderOrchestrator {
       appPromptRules,
       userStats,
       streamingDisplay,
+      localCaptions,
       injectHotwords,
       noiseSuppression,
     ] = await Promise.all([
@@ -731,6 +737,7 @@ export class RecorderOrchestrator {
       getAppPromptRules(),
       getUserStats(),
       getSetting('streamingDisplayEnabled', false),
+      getSetting('localCaptionsEnabled', false),
       getSetting('injectHotwordsToPrompt', false),
       getSetting('micNoiseSuppression', true),
     ])
@@ -750,6 +757,7 @@ export class RecorderOrchestrator {
       contextSelectionEditPrompt: normalizeContextSelectionEditPrompt(contextSelectionEditPrompt),
       appPromptRules,
       streamingDisplay: Boolean(streamingDisplay),
+      localCaptions: localCaptions === true,
     }
     this.userStats = userStats
     await this.overlayService.refreshSettings()
@@ -976,6 +984,8 @@ export class RecorderOrchestrator {
     // 在任何 await 之前離開 recording 並讓 run 失效。這樣同時到達的 PTT up 不會
     // 再進入正常 stopRecording，Provider 的遲到 partial/error 也會被 run guard 丟棄。
     if (!this.transition('processing')) return
+    // [自訂] 離開錄音就清掉字幕，否則麥克風提示的計時器會在處理中把它再送一次
+    this.overlayService.resetStreamingText()
     this.history.markRunCanceled(canceledRunId)
     this.run.finalHandledInCurrentRun = true
     this.run.processingCancelable = false
@@ -1060,6 +1070,10 @@ export class RecorderOrchestrator {
         // 僅在錄音進行中把流式中間結果推給懸浮窗；下一次 listening 心跳會帶上它一起渲染
         if (this.state !== 'recording') return
         this.overlayService.setStreamingText(text)
+      },
+
+      onCaptionsLost: () => {
+        if (this.state === 'recording') this.overlayService.dismissStreaming()
       },
 
       onASR: (result) => {
@@ -1759,8 +1773,11 @@ export class RecorderOrchestrator {
         })
       }
 
+      // [自訂] 本機即時字幕只在本機模式開；用開始時的設定，錄音中切換不影響這一次
+      const localCaptions = this.settings.localCaptions && this.provider.mode === 'local'
+
       // Both WebSocket and mic are ready — send start command
-      const started = this.provider.start(startOpts)
+      const started = this.provider.start(localCaptions ? { ...startOpts, localCaptions } : startOpts)
       if (!started) {
         throw new Error('sendStart failed')
       }
@@ -1779,7 +1796,8 @@ export class RecorderOrchestrator {
       this.startRecordingLock = false
       // 若本次會走流式即時顯示，錄音一開始就讓氣泡顯示佔位，避免中途彈出+縮放導致的抖動。
       // 即時讀取供應商/WorkspaceId（避免切換供應商後快取過期，導致非即時模型也彈氣泡）。
-      void this.applyStreamingActive()
+      if (localCaptions) this.overlayService.setStreamingActive(true)
+      else void this.applyStreamingActive()
       this.overlayService.startListeningTicker(runId)
       if (micPlan.reason !== 'default' && micPlan.reason !== 'explicit') {
         addRuntimeEvent(micPlan.reason === 'virtual_avoided' ? 'info' : 'warn', 'recorder',
@@ -1980,6 +1998,8 @@ export class RecorderOrchestrator {
       this.resetToIdle()
       return
     }
+    // [自訂] 離開錄音就清掉字幕，理由同 cancelRecording
+    this.overlayService.resetStreamingText()
     this.run.processingCancelable = true
 
     // 音訊先落盤，不等識別結果。此後無論超時、斷連、還是程序被殺，這段錄音都還在磁碟上。

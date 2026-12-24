@@ -815,3 +815,110 @@ describe('RecorderOrchestrator 開始錄音時出錯', () => {
     expect(orch.getState()).toBe('recording')
   })
 })
+
+describe('[自訂] 本機即時字幕', () => {
+  const SPOKEN = '說到一半的內容'
+  const payloads = () => vi.mocked(bridge.updateOverlay).mock.calls.map((call) => call[0] as Record<string, unknown>)
+
+  async function recording(settings: Record<string, unknown>) {
+    h.state.settings = settings
+    await startedOrchestrator()
+    emit('ptt-down')
+    await flush()
+    expect(orch.getState()).toBe('recording')
+  }
+
+  it.each<[string, Record<string, unknown>]>([
+    ['新使用者', {}],
+    ['以前開過雲端串流字幕的使用者', { streamingDisplayEnabled: true }],
+    ['存檔的值不是布林', { localCaptionsEnabled: 'false' }],
+  ])('%s預設不開，懸浮視窗也沒有字幕', async (_name, settings) => {
+    await recording(settings)
+    expect(provider.start.mock.calls[0][0]).not.toHaveProperty('localCaptions')
+    feedAudio(1)
+    expect(payloads().some((payload) => 'streaming' in payload || 'streamingText' in payload)).toBe(false)
+  })
+
+  it('不是本機模式時不開', async () => {
+    provider.mode = 'server'
+    await recording({ localCaptionsEnabled: true })
+    expect(provider.start.mock.calls[0][0]).not.toHaveProperty('localCaptions')
+  })
+
+  it('開啟時從一開始就顯示氣泡；設定頁切換後從下一次錄音生效', async () => {
+    await recording({ localCaptionsEnabled: true })
+    expect(provider.start.mock.calls[0][0]).toMatchObject({ localCaptions: true })
+    expect(payloads().find((payload) => payload.state === 'listening')).toMatchObject({ streaming: true })
+    orch.setLocalCaptionsCache(false)
+    feedAudio(2)
+    emit('ptt-up')
+    await flush()
+    provider.callbacks!.onFinal(finalResult('第一次'))
+    await flush(60)
+    provider.callbacks!.onDone()
+    await flush(60)
+    emit('ptt-down')
+    await flush()
+    expect(provider.start).toHaveBeenCalledTimes(2)
+    expect(provider.start.mock.calls[1][0]).not.toHaveProperty('localCaptions')
+  })
+
+  it('字幕只用來顯示：離開錄音後不再送出，貼上與歷史只有最終結果', async () => {
+    vi.useFakeTimers()
+    await recording({ localCaptionsEnabled: true, historyEnabled: true, audioRetentionEnabled: true })
+    provider.callbacks!.onPartialASR(SPOKEN)
+    vi.advanceTimersByTime(40)
+    feedAudio(2)
+    expect(JSON.stringify(payloads())).toContain(SPOKEN)
+
+    emit('ptt-up')
+    await flush()
+    expect(orch.getState()).toBe('processing')
+    vi.mocked(bridge.updateOverlay).mockClear()
+    vi.mocked(bridge.presentOverlay).mockClear()
+    // 晚到的字幕，以及麥克風提示 3 秒後的重新整理，都不能把內容帶回來
+    provider.callbacks!.onPartialASR(SPOKEN)
+    provider.callbacks!.onCaptionsLost()
+    await vi.advanceTimersByTimeAsync(4000)
+    provider.callbacks!.onFinal(finalResult('最終結果'))
+    await flush(60)
+    provider.callbacks!.onDone()
+    await vi.advanceTimersByTimeAsync(4000)
+
+    const shown = JSON.stringify([vi.mocked(bridge.updateOverlay).mock.calls, vi.mocked(bridge.presentOverlay).mock.calls])
+    expect(shown).not.toContain(SPOKEN)
+    expect(shown).not.toContain('streaming')
+    expect(vi.mocked(bridge.pasteText).mock.calls.map((call) => call[0])).toEqual(['最終結果'])
+    expect(store.history).toHaveLength(1)
+    expect(JSON.stringify(store.history)).not.toContain(SPOKEN)
+    expect(JSON.stringify(vi.mocked(addRuntimeEvent).mock.calls)).not.toContain(SPOKEN)
+  })
+
+  it('錄音中按 Esc：字幕跟著清掉', async () => {
+    vi.useFakeTimers()
+    await recording({ localCaptionsEnabled: true })
+    provider.callbacks!.onPartialASR(SPOKEN)
+    feedAudio(1)
+    vi.mocked(bridge.updateOverlay).mockClear()
+    vi.mocked(bridge.presentOverlay).mockClear()
+    emit('escape', { mode: 'cancel_recording', token: 1 })
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(provider.cancel).toHaveBeenCalled()
+    expect(JSON.stringify([
+      vi.mocked(bridge.updateOverlay).mock.calls, vi.mocked(bridge.presentOverlay).mock.calls,
+    ])).not.toContain(SPOKEN)
+  })
+
+  it('錄音途中字幕失效：收起氣泡，錄音照常進行', async () => {
+    await recording({ localCaptionsEnabled: true })
+    provider.callbacks!.onPartialASR(SPOKEN)
+    provider.callbacks!.onCaptionsLost()
+    expect(payloads().slice(-1)[0]).toMatchObject({ state: 'listening', streaming: false, streamingText: '' })
+    expect(orch.getState()).toBe('recording')
+    feedAudio(2)
+    emit('ptt-up')
+    await flush()
+    expect(orch.getState()).toBe('processing')
+    expect(provider.stop).toHaveBeenCalledTimes(1)
+  })
+})

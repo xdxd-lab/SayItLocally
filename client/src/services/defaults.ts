@@ -143,6 +143,9 @@ export const DEFAULTS: Record<string, unknown> = {
   // 開啟後，支援流式的 ASR 模型（豆包、千問即時）在識別階段會把即時文字顯示在懸浮窗上。
   // 識別完成後文本仍會照常交給 AI 處理。可選: true | false
   streamingDisplayEnabled: false,
+  // [自訂] 本機即時字幕：說話時把辨識中的文字顯示在懸浮視窗。預設關閉。可選: true | false
+  // 不沿用上面的鍵：那是雲端串流的開關，以前開過的人升級後會在不知情下把說話內容顯示在螢幕上。
+  localCaptionsEnabled: false,
 
   // ── 熱詞注入 AI 提示詞 ──
   // 開啟後，AI 整理時會收到你的熱詞表，幫助糾正/保留專有名詞。預設關閉。可選: true | false

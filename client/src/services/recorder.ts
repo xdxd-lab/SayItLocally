@@ -64,6 +64,11 @@ export function setStreamingDisplayCache(next: boolean) {
   orchestrator.setStreamingDisplayCache(next)
 }
 
+/** [自訂] 輕量：僅同步「即時字幕」開關到錄音器快取，下一次錄音生效 */
+export function setLocalCaptionsCache(next: boolean) {
+  orchestrator.setLocalCaptionsCache(next)
+}
+
 /** 僅重新整理 overlay 顯示設定（主題/長度/時長）— 輕量，避免觸發全量錄音快取重新整理 */
 export async function refreshOverlaySettings() {
   await orchestrator.refreshOverlaySettings()

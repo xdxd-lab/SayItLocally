@@ -349,6 +349,16 @@ export class OverlayService {
     this.streamingActive = false
   }
 
+  /**
+   * [自訂] 錄音途中字幕失效：收起氣泡。要明確送出關閉，因為懸浮窗對沒帶到的欄位沿用舊值，
+   * 只清這裡的狀態，畫面上會一直留著最後一句。
+   */
+  dismissStreaming() {
+    if (!this.streamingActive) return
+    this.resetStreamingText()
+    void bridge.updateOverlay(this.listeningPayload({ streaming: false, streamingText: '' }))
+  }
+
   stopListeningTicker() {
     if (this.tickerId) {
       clearInterval(this.tickerId)
