@@ -517,7 +517,7 @@ function setupScriptProcessorFallback(ctx: AudioContext, src: MediaStreamAudioSo
 }
 
 /** 嘗試載入 AudioWorklet 模組（data URL → Blob URL 兩種方式） */
-async function tryLoadAudioWorklet(ctx: AudioContext): Promise<boolean> {
+async function tryLoadAudioWorklet(ctx: AudioContext, signal: AbortSignal): Promise<boolean> {
   try {
     const dataUrl = 'data:application/javascript;base64,' + btoa(PCM_WORKLET_CODE)
     await Promise.race([
@@ -529,6 +529,7 @@ async function tryLoadAudioWorklet(ctx: AudioContext): Promise<boolean> {
   } catch (dataUrlErr) {
     console.warn('[audio-diag] data URL addModule failed:', dataUrlErr)
   }
+  if (signal.aborted) return false // [自訂] 已關閉，不必再試
 
   try {
     const blob = new Blob([PCM_WORKLET_CODE], { type: 'application/javascript' })
@@ -638,6 +639,19 @@ function setupAudioWorkletNode(ctx: AudioContext, src: MediaStreamAudioSourceNod
   return node
 }
 
+/** [自訂] 正在開啟、還沒開好的那一次。 */
+let opening: AbortController | null = null
+
+function abortOpening() {
+  opening?.abort()
+  opening = null
+}
+
+/**
+ * [自訂] 開啟途中呼叫 stopCapture，或又呼叫一次，這一次就中止：麥克風立刻關，不等 AudioWorklet，
+ * 並照常返回而不拋錯，由呼叫端依自己的狀態收尾。getUserMedia 還沒回傳時（例如系統正在詢問權限）
+ * 無法中止，要等它回傳才返回；開不起來仍會拋出原本的錯誤。
+ */
 export async function startCapture(
   deviceId: string | undefined,
   onData: (buffer: ArrayBuffer) => void,
@@ -645,6 +659,24 @@ export async function startCapture(
   onFrame?: (pcm: Int16Array) => void,
   noiseSuppression: boolean = true,
 ) {
+  abortOpening()
+  const attempt = new AbortController()
+  opening = attempt
+  try {
+    return await openCapture(attempt.signal, deviceId, onData, onVolume, onFrame, noiseSuppression)
+  } finally {
+    if (opening === attempt) opening = null
+  }
+}
+
+async function openCapture(
+  signal: AbortSignal,
+  deviceId: string | undefined,
+  onData: (buffer: ArrayBuffer) => void,
+  onVolume: ((volume: number) => void) | undefined,
+  onFrame: ((pcm: Int16Array) => void) | undefined,
+  noiseSuppression: boolean,
+): Promise<ActiveMicrophoneInfo> {
   // Always tear down previous capture to prevent stale state leaks
   const hadPriorCtx = audioCtx !== null
   const hadPriorWorklet = workletNode !== null
@@ -664,6 +696,9 @@ export async function startCapture(
     })
   }
   await teardownCapture()
+  // [自訂] 從這裡起，每次 await 之後都先看是否已中止：全域狀態可能已經屬於下一次。
+  if (signal.aborted) return { deviceId: deviceId || '', groupId: '', label: '', devices: [] }
+  const aborted = new Promise<void>((resolve) => { signal.addEventListener('abort', () => resolve(), { once: true }) })
 
   onAudioData = onData
   onVolumeChange = onVolume ?? null
@@ -689,15 +724,21 @@ export async function startCapture(
 
   try {
     console.log('[audio-diag] getUserMedia starting...', { deviceId: deviceId || 'default' })
-    mediaStream = await navigator.mediaDevices.getUserMedia(constraints)
+    const stream = await navigator.mediaDevices.getUserMedia(constraints)
+    const track = stream.getAudioTracks()[0] || null
+    if (signal.aborted) {
+      stream.getTracks().forEach((opened) => opened.stop())
+      addRuntimeEvent('info', 'audio', 'Microphone closed as soon as it opened; capture had already ended')
+      return { deviceId: deviceId || '', groupId: '', label: String(track?.label || ''), devices: [] }
+    }
+    mediaStream = stream
     microphoneOpened.dispatchEvent(new Event('change'))
-    const track = mediaStream.getAudioTracks()[0] || null
     const settings = track?.getSettings?.()
     // [自訂] SC-62：流已經開著，所以這一次列舉拿得到帶名字的條目。與建立 AudioContext、
     // 載入 worklet 並行，回傳前才等它（失敗一律是空快照，不會拒絕）。
     const endpoints = snapshotInputEndpoints()
     const ready = async () => {
-      activeMicrophone.devices = await endpoints
+      activeMicrophone.devices = await Promise.race([endpoints, aborted.then(() => [])])
       return activeMicrophone
     }
     const activeMicrophone: ActiveMicrophoneInfo = {
@@ -711,7 +752,7 @@ export async function startCapture(
     }
 
     console.log('[audio-diag] getUserMedia success', {
-      trackCount: mediaStream.getAudioTracks().length,
+      trackCount: stream.getAudioTracks().length,
       trackLabel: track?.label,
       trackEnabled: track?.enabled,
       trackMuted: track?.muted,
@@ -749,7 +790,7 @@ export async function startCapture(
       targetSampleRate: TARGET_SAMPLE_RATE,
     })
 
-    sourceNode = audioCtx.createMediaStreamSource(mediaStream)
+    sourceNode = audioCtx.createMediaStreamSource(stream)
 
     // Try AudioWorklet, with ScriptProcessor fallback
     const fallbackCtx = audioCtx
@@ -762,12 +803,20 @@ export async function startCapture(
       }
     }, 1500)
 
-    const workletLoaded = await tryLoadAudioWorklet(audioCtx)
+    // [自訂] 中止就不等：資源已由中止的一方釋放，上面的計時器也會因 context 不同而不動作
+    const stopped = () => {
+      if (!signal.aborted) return false
+      addRuntimeEvent('info', 'audio', 'Microphone closed before capture was fully set up')
+      return true
+    }
+    const workletLoaded = await Promise.race([tryLoadAudioWorklet(fallbackCtx, signal), aborted])
+    if (stopped()) return activeMicrophone
 
-    if (audioCtx.state === 'suspended') {
+    if (fallbackCtx.state === 'suspended') {
       console.log('[audio-diag] AudioContext is suspended, resuming...')
-      await audioCtx.resume()
-      console.log('[audio-diag] AudioContext resumed, state:', audioCtx.state)
+      await Promise.race([fallbackCtx.resume(), aborted])
+      if (stopped()) return activeMicrophone
+      console.log('[audio-diag] AudioContext resumed, state:', fallbackCtx.state)
     }
 
     if (!workletLoaded) {
@@ -802,7 +851,7 @@ export async function startCapture(
     return await ready()
 
   } catch (error) {
-    await teardownCapture()
+    if (!signal.aborted) await teardownCapture() // [自訂] 已中止時，現在開著的可能是下一次的
     addRuntimeEvent('error', 'audio', 'Failed to start microphone capture', {
       requestedDeviceId: deviceId || 'default',
       error: String(error),
@@ -812,6 +861,7 @@ export async function startCapture(
 }
 
 export async function stopCapture() {
+  abortOpening() // [自訂] 要在釋放之前
   const finalCtxRate = audioCtx?.sampleRate
   console.log('[audio-diag] stopCapture final summary', {
     contextSampleRate: finalCtxRate,
