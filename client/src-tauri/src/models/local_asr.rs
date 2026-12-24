@@ -206,7 +206,8 @@ fn transcribe_chunks(
 
 /// [自訂] SC-67：辨識文字的單一出口。每一段先各自轉成台灣正體再串接，
 /// 被判成日文的一段（含假名）不會連累其他段；段內再逐句判斷（見 `zh_output::to_taiwan`）。
-fn assemble_transcript(parts: &[String], lang: &str) -> String {
+/// 即時字幕與字幕的最終結果也走這裡（見 `local_stream`）。
+pub(super) fn assemble_transcript(parts: &[String], lang: &str) -> String {
     let mut text = String::new();
     for part in parts {
         gguf_asr::append_segment_text(&mut text, &crate::zh_output::to_taiwan(part, lang));

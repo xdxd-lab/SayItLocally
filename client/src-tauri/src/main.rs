@@ -1010,6 +1010,11 @@ fn main() {
             models::registry::set_models_dir,
             models::local_asr::local_transcribe,
             models::local_asr::local_transcribe_raw,
+            // [自訂] 即時字幕，只在本機辨識；不同於上面已停用的雲端串流指令。
+            models::local_stream::local_stream_open,
+            models::local_stream::local_stream_feed,
+            models::local_stream::local_stream_finish,
+            models::local_stream::local_stream_cancel,
             models::local_asr::preload_local_model,
             models::local_asr::unload_local_model,
             models::local_asr::set_local_model_idle_unload,

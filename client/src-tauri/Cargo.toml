@@ -116,3 +116,8 @@ lto = true
 codegen-units = 1
 strip = true
 panic = "unwind"
+
+# [自訂] 開發與測試時也把 Silero VAD 編成最佳化版本。它是 C 寫的，未最佳化時慢十倍以上，
+# 即時字幕每一輪都要跑一次，測試會等很久。正式版本來就有最佳化，不受影響。
+[profile.dev.package.silero-vad-crs]
+opt-level = 3
