@@ -7,6 +7,9 @@
  *
  * 斷言的是使用者能感知到的結果：狀態回到哪、歷史裡記了什麼、插沒插字、彈的是卡片還是提示、
  * provider 收到了什麼呼叫。拆分前後這些必須原樣一致。
+ *
+ * [自訂] 本 fork 只用本機模式，歷史與錄音預設不保存。這裡預設開啟保存，才驗得到「取消後不留記錄」
+ * 這類行為；預設關閉的情況另有一組測試。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -91,7 +94,7 @@ vi.mock('../../audio', async (importOriginal) => ({
 }))
 
 const provider = vi.hoisted(() => ({
-  mode: 'server' as string,
+  mode: 'local' as string,
   callbacks: null as null | Record<string, (...args: unknown[]) => void>,
   ready: true,
   stopAccepted: true,
@@ -152,7 +155,11 @@ vi.mock('@/i18n', () => ({ t: (key: string) => key, getLocale: () => 'zh-TW' }))
 import * as bridge from '../../bridge'
 import { startCapture } from '../../audio'
 import { addRuntimeEvent } from '../../debugLog'
+import { saveRecordingAudio } from '../../audioFileService'
 import { RecorderOrchestrator } from '../RecorderOrchestrator'
+
+/** 本機模式處理 2 秒錄音最多等這麼久。 */
+const LOCAL_TIMEOUT_MS = 30_000
 
 // ── 驅動工具 ──
 
@@ -229,12 +236,12 @@ async function recordAndRelease(seconds = 2) {
 beforeEach(() => {
   for (const key of Object.keys(h.state.handlers)) delete h.state.handlers[key]
   store.history = []
-  h.state.settings = {}
+  h.state.settings = { historyEnabled: true, audioRetentionEnabled: true }
   h.state.probe = {
     editable: true, hwnd: '100', focusHwnd: '101', process: 'notepad.exe', probeId: 1, verdict: 'editable', detail: 'test',
   }
   h.state.pasteResult = { ok: true, strategy: 'clipboard' }
-  provider.mode = 'server'
+  provider.mode = 'local'
   provider.ready = true
   provider.stopAccepted = true
   provider.callbacks = null
@@ -250,6 +257,7 @@ beforeEach(() => {
   vi.mocked(bridge.updateOverlay).mockClear()
   vi.mocked(bridge.hideOverlay).mockClear()
   vi.mocked(bridge.deleteAudioFile).mockClear()
+  vi.mocked(saveRecordingAudio).mockClear()
 })
 
 afterEach(() => {
@@ -280,6 +288,53 @@ describe('RecorderOrchestrator 主路徑', () => {
     expect(orch.getState()).toBe('idle')
     expect(overlayStates()).toContain('listening')
     expect(overlayStates()).toContain('thinking')
+  })
+})
+
+describe('[自訂] 歷史與錄音的保存設定', () => {
+  async function finishOne() {
+    await startedOrchestrator()
+    await recordAndRelease(2)
+    provider.callbacks!.onFinal(finalResult('只插入不留存'))
+    await flush(60)
+    provider.callbacks!.onDone()
+    await flush(60)
+    expect(bridge.pasteText).toHaveBeenCalledTimes(1)
+    expect(orch.getState()).toBe('idle')
+  }
+
+  it('預設不保存：照常插入文字，不寫歷史也不存錄音', async () => {
+    h.state.settings = {}
+    await finishOne()
+    expect(store.history).toHaveLength(0)
+    expect(saveRecordingAudio).not.toHaveBeenCalled()
+  })
+
+  it('預設不保存：辨識失敗時也不留下記錄或錄音', async () => {
+    h.state.settings = {}
+    await startedOrchestrator()
+    await recordAndRelease(2)
+    provider.callbacks!.onError('local engine crashed')
+    await flush(60)
+    expect(overlayStates()).toContain('failure')
+    expect(store.history).toHaveLength(0)
+    expect(saveRecordingAudio).not.toHaveBeenCalled()
+    expect(orch.getState()).toBe('idle')
+  })
+
+  it('只保存歷史：記下文字，不存錄音', async () => {
+    h.state.settings = { historyEnabled: true }
+    await finishOne()
+    expect(store.history).toHaveLength(1)
+    expect(store.history[0].audioFilePath).toBeUndefined()
+    expect(saveRecordingAudio).not.toHaveBeenCalled()
+  })
+
+  it('只開啟保存錄音、沒有開啟歷史：兩者都不存', async () => {
+    h.state.settings = { audioRetentionEnabled: true }
+    await finishOne()
+    expect(store.history).toHaveLength(0)
+    expect(saveRecordingAudio).not.toHaveBeenCalled()
   })
 })
 
@@ -481,7 +536,7 @@ describe('RecorderOrchestrator 遲到結果的 AI 提示', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
     vi.stubGlobal('window', globalThis)
     await recordAndRelease(2)
-    await vi.advanceTimersByTimeAsync(16_100)
+    await vi.advanceTimersByTimeAsync(LOCAL_TIMEOUT_MS + 100)
     expect(orch.getState()).toBe('idle')
     vi.mocked(bridge.hideOverlay).mockClear()
     provider.callbacks!.onFinal(finalResult('遲到了', { aiStatus }))
@@ -517,8 +572,7 @@ describe('RecorderOrchestrator 超時與遲到結果', () => {
     fake()
     await recordAndRelease(2)
 
-    // 2 秒音訊的處理超時 = 15s + 1s
-    await vi.advanceTimersByTimeAsync(16_100)
+    await vi.advanceTimersByTimeAsync(LOCAL_TIMEOUT_MS + 100)
     expect(orch.getState()).toBe('idle')
     expect(overlayStates()).toContain('thinking') // 寬限期提示「仍在獲取結果」
 
@@ -540,7 +594,7 @@ describe('RecorderOrchestrator 超時與遲到結果', () => {
     fake()
     await recordAndRelease(2)
 
-    await vi.advanceTimersByTimeAsync(16_100 + 15_100)
+    await vi.advanceTimersByTimeAsync(LOCAL_TIMEOUT_MS + 100 + 15_100)
     await flush(60)
 
     expect(overlayStates()).toContain('failure')
@@ -554,7 +608,7 @@ describe('RecorderOrchestrator 超時與遲到結果', () => {
     fake()
     await recordAndRelease(2)
 
-    await vi.advanceTimersByTimeAsync(16_100)
+    await vi.advanceTimersByTimeAsync(LOCAL_TIMEOUT_MS + 100)
     emit('escape', { mode: 'abandon_late_result', token: 1 })
     provider.callbacks!.onFinal(finalResult('不要插'))
     await vi.advanceTimersByTimeAsync(100)
@@ -566,7 +620,7 @@ describe('RecorderOrchestrator 超時與遲到結果', () => {
   })
 })
 
-describe('RecorderOrchestrator 免持與中途斷線', () => {
+describe('RecorderOrchestrator 免持與中途出錯', () => {
   it('免持：按一下開始、期間的按住說話事件被忽略、再按一下結束並正常出字', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
     await startedOrchestrator()
@@ -593,16 +647,17 @@ describe('RecorderOrchestrator 免持與中途斷線', () => {
     expect(store.history).toHaveLength(1)
   })
 
-  it('錄音中途連線斷開：立刻報失敗，已經說的那段音訊存進歷史', async () => {
+  it('錄音中途辨識引擎報錯：立刻報失敗，已經說的那段音訊存進歷史', async () => {
     await startedOrchestrator()
     emit('ptt-down')
     await flush()
     feedAudio(3)
-    provider.callbacks!.onError('mid_session_disconnect')
+    provider.callbacks!.onError('local engine crashed')
     await flush(60)
 
     expect(overlayStates()).toContain('failure')
     expect(store.history).toHaveLength(1)
+    expect(store.history[0]).toMatchObject({ workMode: 'local', isEmpty: true, failReasonCode: 'provider_failed' })
     expect(store.history[0].audioFilePath).toMatch(/\.wav$/)
     expect(orch.getState()).toBe('idle')
 
