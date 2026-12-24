@@ -45,7 +45,7 @@
 
 ```sh
 (cd client/src-tauri && cargo test --offline --locked -- --skip keyboard::macos::tests::last_input_age_is_reported)
-(cd client && ./node_modules/.bin/tsc --noEmit && npm run i18n:check && npm run lint && ./node_modules/.bin/vitest run)
+(cd client && ./node_modules/.bin/tsc --noEmit && npm run i18n:check && npm run lint -- --max-warnings 0 && ./node_modules/.bin/vitest run)
 ```
 
 - 略過的 Rust 測試在本機會停住。
