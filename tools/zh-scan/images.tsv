@@ -19,8 +19,4 @@ client/src/assets/banner.svg	078fb11127562e6ccfafeda5b475c976cc3ce8c1c405521acd0
 client/src/assets/ico-frame-48x48.png	d39084479be6191ebbadab76c6838e5170bd8b0d8c045d84abb09ca70f6420ba	48 × 48 圖示影格：目視圖案及可見字樣，未見簡體字。
 client/src/assets/icon-128.png	6b95226995d5b801e01baaf9d23620824f29b10e66693ddf46352da368240586	應用程式圖示：目視圖案及可見字樣，未見簡體字。
 docs/images/banner.svg	078fb11127562e6ccfafeda5b475c976cc3ce8c1c405521acd0f1c4d14c3432e	品牌橫幅：實際渲染後檢查可見字樣及轉成路徑的圖形，未見簡體字。
-docs/images/readme/ai-cleanup-en.png	ca0d30c67c3c92bfae83091c83006e8ac6f3073291ad159fc2d07d5d5e1869d2	上游 AI 整理舊截圖：英文介面的預設組合、應用程式規則及開啟狀態已目視，未見簡體字。本 fork 的 AI 整理預設關閉。
-docs/images/readme/appearance-en.png	9d1b6caa35b90753d2247932f02ac7228a7cc205a0a7d71144a9913d76dc1058	上游外觀舊截圖：英文介面的主題、即時字幕與預覽已目視，未見簡體字。畫面顯示雲端即時字幕已開啟，本 fork 的即時字幕預設關閉。
-docs/images/readme/home-en.png	f2dc38c0b0bd38e70c8846655e365538095d0e5466829b8662514650ecdfdfe1	上游首頁舊截圖：英文介面的統計、捷徑及回饋區已目視，未見簡體字。
 docs/images/readme/icon.png	6b95226995d5b801e01baaf9d23620824f29b10e66693ddf46352da368240586	README 品牌圖示：目視圖案及可見字樣，未見簡體字。
-docs/images/readme/voice-engine-en.png	67d967bfdf80066d78311a6ce923e523c67cf5a0c8930e7bf166053c47d55d09	上游辨識引擎舊截圖：英文介面顯示本機、雲端 API 與伺服器模式，未見簡體字。本 fork 只提供本機辨識。
