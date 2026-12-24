@@ -109,9 +109,14 @@ export class HistoryWriter {
   }): Promise<FailureRecovery> {
     const { runId } = params
     let artifact: { recordId: string; audioFilePath?: string; pendingLate?: boolean } | null = null
+    let written = false
     try {
       const historyEnabled = await getSetting('historyEnabled', false)
-      if (!historyEnabled) return 'none'
+      if (!historyEnabled) {
+        // [自訂] 錄音開始存檔後才關閉歷史：不寫記錄，錄音也不留
+        this.audioArchive.discard(runId)
+        return 'none'
+      }
       artifact = await this.audioArchive.take(runId)
       if (!artifact) return 'none'
       if (this.isRunCanceled(runId)) {
@@ -143,6 +148,7 @@ export class HistoryWriter {
         await this.discard(artifact)
         return 'none'
       }
+      written = true
       void bridge.emit('history-updated')
       addRuntimeEvent('info', 'recorder', 'Saved recording to history without text', {
         runId,
@@ -166,6 +172,8 @@ export class HistoryWriter {
         failReasonCode: params.failReasonCode,
       })
       return 'none'
+    } finally {
+      if (artifact) this.audioArchive.reportRecord(artifact.recordId, written)
     }
   }
 
@@ -211,6 +219,7 @@ export class HistoryWriter {
     const audioDur = params.audioDurationSec
     const wallSec = params.wallTimeSec
     let historyArtifact: HistoryArtifact | null = null
+    let written = false
     try {
       const historyEnabled = await getSetting('historyEnabled', false)
       if (!params.isRunCurrent()) return { aborted: true }
@@ -263,11 +272,17 @@ export class HistoryWriter {
           await this.discard(historyArtifact)
           return { aborted: true }
         }
+        written = true
         void bridge.emit('history-updated')
+      } else {
+        // [自訂] 錄音開始存檔後才關閉歷史：不寫記錄，錄音也不留
+        this.audioArchive.discard(runId)
       }
     } catch (error) {
       if (historyArtifact) await this.discard(historyArtifact)
       addRuntimeEvent('warn', 'recorder', 'Failed to write history entry', { error: String(error), runId })
+    } finally {
+      if (historyArtifact) this.audioArchive.reportRecord(historyArtifact.recordId, written)
     }
     return { aborted: false, artifact: historyArtifact }
   }

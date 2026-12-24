@@ -127,7 +127,16 @@ pub async fn history_add(record: Value, app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn history_update(id: String, patch: Value, storage: State<Storage>) -> Result<(), String> {
-    storage.history_update(&id, &patch).map_err(|e| e.to_string())
+    storage.history_update(&id, &patch).map_err(history_update_error)
+}
+
+/// [自訂] 「記錄不存在」要和其他資料庫錯誤分開：前端只在確定沒有記錄時，才刪掉晚到的錄音。
+/// 代碼與 AudioArchiveService.ts 一致。
+fn history_update_error(error: rusqlite::Error) -> String {
+    match error {
+        rusqlite::Error::QueryReturnedNoRows => "HISTORY_RECORD_NOT_FOUND".into(),
+        other => other.to_string(),
+    }
 }
 
 #[tauri::command]
@@ -280,6 +289,16 @@ mod retention_tests {
         clear_confirmed_history(&storage, 2, 0, vec![], |_| unreachable!()).unwrap();
         assert_eq!(storage.retained_history_count().unwrap(), 0);
         assert_eq!(storage.get("stats", None)["totalChars"], 0);
+    }
+
+    #[test]
+    fn only_a_missing_history_record_gets_the_not_found_code() {
+        let storage = Storage::new(PathBuf::from(":memory:")).unwrap();
+        let update = || storage.history_update("gone", &serde_json::json!({})).map_err(history_update_error);
+        assert_eq!(update().unwrap_err(), "HISTORY_RECORD_NOT_FOUND");
+        storage.db.lock().unwrap().execute("DROP TABLE history_records", []).unwrap();
+        let error = update().unwrap_err();
+        assert!(!error.contains("HISTORY_RECORD_NOT_FOUND"), "{error}");
     }
 
     #[test]
