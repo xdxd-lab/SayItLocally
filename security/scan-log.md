@@ -797,3 +797,12 @@
 - 2026-12-25：移除指令 `save_export_bundle`，連同註冊、前端包裝 `saveExportBundle`、型別，以及只供它使用的 `ExportBundlePayload` 與 `write_export_bundle`。這個指令能把前端給的內容寫成指定位置的 ZIP，少一個就少一處要保護的寫檔入口。
 - 移除前的核對：從上游最初的公開版本起就只有定義，沒有任何介面呼叫。前端以變數指定指令名稱的呼叫只有雲端串流那 4 處，都與匯出無關。測試只有一處直接呼叫它的寫檔函式，文件沒有提到。
 - 仍在使用的匯出不變：歷史與熱詞用 `save_text_export`，完整匯出用 `save_full_export`。去除本機路徑、副檔名限制、只收單一檔名與記憶體資料庫拒絕匯出，都在這兩條路徑上，原有測試保留。
+
+### SC-95 semver 更新與 glib 核對（L-103）
+
+- 2026-12-25：`semver` 由 7.7.4 更新至 7.8.6，對應 #90（medium，GHSA-rfgr-cjwv-66j6，解析版本範圍時的 ReDoS，受影響範圍 7.0.0 以上、7.8.6 以下不含）。只由 `@typescript-eslint/typescript-estree` 使用，屬 ESLint 開發鏈，不進入 App。
+- 7.8.6 是首個修正版，也是查詢當時 7.x 的最新版，GitHub 公告資料庫沒有影響它的公告。父套件要求 `^7.7.3`，範圍允許。沒有相依套件，授權、執行檔與 Node 需求都與 7.7.4 相同。
+- 鎖檔只改這一個項目的版本、網址與 integrity，`package.json` 與其他套件不變。根層的 6.3.2 不在受影響範圍，維持原版。
+- 核對：版本、網址與 integrity 取自 registry.npmjs.org，下載的套件算出的 SHA-512 與 registry 及鎖檔一致。在 repo 外的驗證環境換上 7.8.6 後重跑 lint，沒有錯誤或警告。沒有在 repo 內執行 `npm install` 或 `npm ci`。
+- `glib` 0.18.5（#45）維持原版，警示保持開啟。離線核對鎖定的相依樹：`aarch64-apple-darwin` 與 `x86_64-apple-darwin` 都不含 `glib`，只有 Linux 目標會用到。鎖定的 `gtk` 0.18.2 與 `webkit2gtk` 2.0.2 要求 `glib` 0.18，而 `tauri` 2.12.7、`tao` 0.37.3、`wry` 0.57.4 仍要求 `gtk` 0.18，所以換不到修正版 0.20.0。
+- 未驗證：雲端 `npm ci`。未建置或開啟 App。
