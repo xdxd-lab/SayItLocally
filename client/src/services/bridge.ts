@@ -362,13 +362,6 @@ export function saveTextExport(payload: {
   return invoke<string | null>('save_text_export', { payload })
 }
 
-export function saveExportBundle(payload: {
-  defaultPath: string
-  files: Array<{ name: string; content: string }>
-}) {
-  return invoke<string | null>('save_export_bundle', { payload })
-}
-
 // ─── Shortcuts ───
 
 /** 前端內部廣播：快捷鍵設定已變化，供頁面（如首頁提示）即時重新整理顯示。 */
