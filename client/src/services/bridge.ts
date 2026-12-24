@@ -583,7 +583,9 @@ export interface RecordingDeletion {
   historyUpdated: boolean
 }
 
-export function recordingRetention() {
+/** 設定頁先改畫面再存檔，離開時可能還沒寫完。先排在這三項的寫入後面，才不會讀到舊的狀態。 */
+export async function recordingRetention() {
+  await Promise.all(['historyEnabled', 'audioRetentionEnabled', 'audioRetentionDays'].map(storeGet))
   return invoke<RecordingRetention>('recording_retention')
 }
 

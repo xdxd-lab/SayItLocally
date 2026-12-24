@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { storeDelete, storeGet, storeSet } from './bridge'
+import { recordingRetention, storeDelete, storeGet, storeSet } from './bridge'
 
 const invoke = vi.hoisted(() => vi.fn())
 vi.mock('@tauri-apps/api/core', () => ({ invoke }))
@@ -41,4 +41,23 @@ describe('setting IPC ordering', () => {
     await expect(write).rejects.toThrow('write failed')
     await expect(read).resolves.toBe('prior value')
   })
+
+  it.each(['historyEnabled', 'audioRetentionEnabled', 'audioRetentionDays'])(
+    'reads the recording status only after a pending %s write finishes', async (key) => {
+      let release!: () => void
+      const blocked = new Promise<void>(resolve => { release = resolve })
+      invoke.mockReset().mockImplementation(async (command: string) => {
+        if (command === 'store_set') await blocked
+        return command === 'recording_retention' ? 'status' : undefined
+      })
+      const write = storeSet(key, true)
+      const status = recordingRetention()
+      await new Promise(resolve => setTimeout(resolve))
+      expect(invoke).not.toHaveBeenCalledWith('recording_retention')
+      release()
+      await write
+      await expect(status).resolves.toBe('status')
+      expect(invoke.mock.calls[invoke.mock.calls.length - 1]).toEqual(['recording_retention'])
+    },
+  )
 })
