@@ -9,6 +9,8 @@ export interface ThemeVars {
   '--card-foreground': string
   '--primary': string
   '--primary-foreground': string
+  /** [自訂] 主色當文字、壓在主色淡底上時用，與狀態色的 -strong 同一個用途 */
+  '--primary-strong': string
   '--secondary': string
   '--secondary-foreground': string
   '--muted': string

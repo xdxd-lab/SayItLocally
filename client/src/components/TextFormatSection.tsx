@@ -131,7 +131,7 @@ export default function TextFormatSection() {
                   />
                 </div>
                 {/* 不生效時把說明換成原因，而不是再加一段文字：原因就落在使用者此刻正在看的位置。 */}
-                <p className={cn('text-xs', inert ? 'italic text-muted-foreground/70' : 'text-muted-foreground')}>
+                <p className={cn('text-xs text-muted-foreground', inert && 'italic')}>
                   {inert ? t('textFormat.inertByAi') : t(def.hintKey)}
                 </p>
               </div>

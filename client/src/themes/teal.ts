@@ -24,6 +24,7 @@ const teal: ThemeDefinition = {
     '--card-foreground': '220 13% 18%',
     '--primary': '182 80% 26%',            // #0d7377 青綠，比之前更亮更鮮活
     '--primary-foreground': '0 0% 100%',
+    '--primary-strong': '182 80% 22%',
     '--secondary': '40 16% 90%',           // #ece9e1
     '--secondary-foreground': '220 13% 18%',
     '--muted': '40 16% 90%',
@@ -55,7 +56,7 @@ const teal: ThemeDefinition = {
     '--input-border': '36 22% 85%',
     '--input-focus-border': '182 80% 26%',
     '--input-focus-ring': '182 80% 26%',
-    '--input-placeholder': '220 6% 58%',
+    '--input-placeholder': '220 6% 43%',
 
     // 狀態色（-strong 為淺底上達標的文字色，見 types.ts）
     '--success': '160 60% 38%',            // 與青綠協調的綠

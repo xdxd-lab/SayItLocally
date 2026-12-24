@@ -71,7 +71,7 @@ export default function AIProofreadToggle() {
   // 使用者真的設了門檻才值得被看見（與 ServerSection 的「未儲存」徽標同一套邏輯）。
   const effectToneClass = minDurationSec === 0
     ? 'bg-muted text-muted-foreground'
-    : 'bg-primary/10 text-primary'
+    : 'bg-primary/10 text-primary-strong'
 
   return (
     <Card>

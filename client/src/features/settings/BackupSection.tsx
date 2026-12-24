@@ -57,7 +57,7 @@ function SavedPath({
 }) {
   const t = useT()
   return (
-    <div className={`mt-2 flex min-w-0 items-center gap-2 rounded-md px-3 py-2 text-xs ${success ? 'bg-success/10 text-success' : 'bg-muted/50 text-muted-foreground'}`}>
+    <div className={`mt-2 flex min-w-0 items-center gap-2 rounded-md px-3 py-2 text-xs ${success ? 'bg-success/10 text-success-strong' : 'bg-muted/50 text-muted-foreground'}`}>
       {success && <Check className="h-3.5 w-3.5 shrink-0" />}
       <span className="shrink-0">{label}</span>
       <span className="min-w-0 flex-1 truncate text-foreground/80" title={path}>{path}</span>
@@ -107,7 +107,7 @@ function ExportProgress({ progress }: { progress: BackupExportProgress }) {
         />
       </div>
       <p className="mt-1.5 truncate text-xs text-muted-foreground" title={detail}>{detail}</p>
-      <p className="mt-1 truncate text-[11px] text-muted-foreground/80" title={progress.filePath}>
+      <p className="mt-1 truncate text-[11px] text-muted-foreground" title={progress.filePath}>
         {t('backup.savedTo', { path: progress.filePath })}
       </p>
     </div>

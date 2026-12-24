@@ -75,7 +75,7 @@ export default function About() {
                 SayItLocally
               </h2>
               <p className="text-sm text-muted-foreground">{t('about.tagline')}</p>
-              <p className="mt-0.5 text-xs text-muted-foreground/60">by Liu Qianglong & Claude</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">by Liu Qianglong & Claude</p>
               <div className="mt-1.5 flex items-center gap-2">
                 <span className="flex h-6 items-center rounded-full bg-muted/50 px-2.5 text-xs text-muted-foreground">
                   v{currentVersion}

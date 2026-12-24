@@ -329,7 +329,7 @@ function ModelsDirSection({ onChanged }: { onChanged: () => void }) {
               {info?.current || t('common.loading')}
             </code>
             {info?.is_custom && (
-              <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">{t('local.storageCustom')}</span>
+              <span className="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary-strong">{t('local.storageCustom')}</span>
             )}
             <Tooltip content={t('local.openDir')}>
               <button
@@ -682,7 +682,7 @@ export default function LocalModeSection() {
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-medium">{modelName}</span>
                       {model.recommended && (
-                        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">{t('local.recommended')}</span>
+                        <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary-strong">{t('local.recommended')}</span>
                       )}
                       {isDownloaded && (
                         <span className="flex items-center gap-1 text-xs text-muted-foreground">

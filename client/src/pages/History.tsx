@@ -726,7 +726,7 @@ export default function History() {
       </div>
 
       {exportResult && !exportResult.canceled && exportResult.filePath && (
-        <div className="mb-3 flex items-center gap-2 text-xs text-success">
+        <div className="mb-3 flex items-center gap-2 text-xs text-success-strong">
           <Check className="h-3.5 w-3.5 shrink-0" />
           <span className="min-w-0 truncate">{t('history.savedTo', { path: exportResult.filePath })}</span>
           <button

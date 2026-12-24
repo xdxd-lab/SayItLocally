@@ -23,6 +23,7 @@ const dark: ThemeDefinition = {
     '--card-foreground': '0 0% 90%',
     '--primary': '210 60% 58%',            // VS Code 藍
     '--primary-foreground': '210 50% 8%',
+    '--primary-strong': '210 70% 68%',
     '--secondary': '0 0% 18%',
     '--secondary-foreground': '0 0% 88%',
     '--muted': '0 0% 18%',
@@ -31,7 +32,7 @@ const dark: ThemeDefinition = {
     '--accent-foreground': '0 0% 90%',
     '--destructive': '0 60% 54%',
     '--destructive-foreground': '0 0% 100%',
-    '--destructive-strong': '0 70% 68%',    // #1f1f1f 底 5.6:1
+    '--destructive-strong': '0 70% 71%',
     '--border': '0 0% 22%',
     '--input': '0 0% 22%',
     '--ring': '210 60% 58%',
@@ -54,7 +55,7 @@ const dark: ThemeDefinition = {
     '--input-border': '0 0% 22%',
     '--input-focus-border': '210 60% 58%',
     '--input-focus-ring': '210 60% 58%',
-    '--input-placeholder': '0 0% 45%',
+    '--input-placeholder': '0 0% 56%',
 
     // 狀態色（暗底上 success/warning/info 本身已達標，-strong 僅略提亮）
     '--success': '120 40% 55%',

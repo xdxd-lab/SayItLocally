@@ -254,8 +254,7 @@ export default function TextReplacementSection() {
               <div
                 key={rule.id}
                 {...sortable.rowProps(index)}
-                className={`group flex items-center border-t border-border/60 px-3 py-2 transition-colors hover:bg-accent/40 first:border-t-0 ${!rule.enabled ? 'opacity-50' : ''
-                  } ${sortable.rowClassName(index)}`}
+                className={`group flex items-center border-t border-border/60 px-3 py-2 transition-colors hover:bg-accent/40 first:border-t-0 ${sortable.rowClassName(index)}`}
               >
                 <DragHandle {...sortable.handleProps(index, t('textReplace.dragHandle', { name: rule.from }))} />
                 <span className={`flex-1 truncate pl-2 text-sm ${!rule.enabled ? 'line-through text-muted-foreground' : ''}`}>
@@ -263,7 +262,7 @@ export default function TextReplacementSection() {
                 </span>
                 <span className="mx-3 h-4 w-px shrink-0 bg-border/50" />
                 <span className="flex-1 truncate text-sm text-muted-foreground">
-                  {rule.to || <span className="italic text-muted-foreground/50">{t('textReplace.deleteMark')}</span>}
+                  {rule.to || <span className="italic text-muted-foreground">{t('textReplace.deleteMark')}</span>}
                 </span>
                 {/* 開關放在右側，和全軟體一致 */}
                 <Switch

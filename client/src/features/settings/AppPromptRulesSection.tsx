@@ -330,7 +330,7 @@ export default function AppPromptRulesSection({
                 <button
                   disabled={!newRule.name.trim() || !newRule.processName.trim()}
                   onClick={() => void handleCreate()}
-                  className="rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+                  className="rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground transition-colors hover:bg-primary/95 disabled:opacity-50"
                 >
                   {t('appPrompt.add')}
                 </button>
@@ -373,8 +373,8 @@ export default function AppPromptRulesSection({
 
                     {/* [自訂] 鍵盤操作入口。不另寫 onClick：點擊會冒泡到標題列 */}
                     <button type="button" aria-expanded={isExpanded} className="rounded text-left text-sm font-medium">{appPromptRuleDisplayName(rule)}</button>
-                    <span className="rounded border px-1.5 py-0.5 text-xs text-muted-foreground/50">{rule.builtin ? t('appPrompt.builtin') : t('appPrompt.custom')}</span>
-                    <p className="ml-1 truncate text-xs text-muted-foreground/50">{formatMatcher(rule, t)}</p>
+                    <span className="rounded border px-1.5 py-0.5 text-xs text-muted-foreground">{rule.builtin ? t('appPrompt.builtin') : t('appPrompt.custom')}</span>
+                    <p className="ml-1 truncate text-xs text-muted-foreground">{formatMatcher(rule, t)}</p>
                   </div>
 
                   <div onClick={(e) => e.stopPropagation()}>
@@ -446,7 +446,7 @@ export default function AppPromptRulesSection({
                             </button>
                             <button
                               onClick={() => { setDeletingId(null); void onDeleteRule(rule.id) }}
-                              className="rounded-md bg-destructive px-3 py-1.5 text-xs text-destructive-foreground transition-colors hover:bg-destructive/90"
+                              className="rounded-md bg-destructive px-3 py-1.5 text-xs text-destructive-foreground transition-colors hover:bg-destructive/95"
                             >
                               {t('appPrompt.confirmDelete')}
                             </button>
@@ -463,7 +463,7 @@ export default function AppPromptRulesSection({
                         <button
                           disabled={!dirty || savingId === rule.id}
                           onClick={() => void handleSave(rule.id)}
-                          className="rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+                          className="rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground transition-colors hover:bg-primary/95 disabled:opacity-50"
                         >
                           {savingId === rule.id ? t('appPrompt.saving') : t('appPrompt.saveRule')}
                         </button>

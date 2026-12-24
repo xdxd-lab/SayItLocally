@@ -84,7 +84,7 @@ function highlightText(text: string, keyword: string) {
   while (idx !== -1) {
     if (idx > from) parts.push(text.slice(from, idx))
     parts.push(
-      <mark key={key++} className="rounded-sm bg-amber-200/70 px-0.5 text-inherit dark:bg-amber-500/30">
+      <mark key={key++} className="rounded-sm bg-amber-200/70 px-0.5 text-foreground dark:bg-amber-500/30">
         {text.slice(idx, idx + kw.length)}
       </mark>,
     )
@@ -305,7 +305,7 @@ function HistoryItem({
                     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); (e.target as HTMLTextAreaElement).blur() }
                   }}
                 />
-                <span className="mt-1 inline-block text-[11px] text-muted-foreground/50">{t('record.editHint')}</span>
+                <span className="mt-1 inline-block text-[11px] text-muted-foreground">{t('record.editHint')}</span>
                 {editFailed && (
                   <p role="alert" className="mt-1 text-xs text-destructive-strong">
                     {t('history.saveFailed')}{' '}
@@ -316,7 +316,7 @@ function HistoryItem({
             ) : isEmpty ? (
               <div className="flex items-center gap-2">
                 <VolumeX className="h-3.5 w-3.5 text-muted-foreground/40" />
-                <p className="text-sm italic text-muted-foreground/60">{t('record.noSpeech')}</p>
+                <p className="text-sm italic text-muted-foreground">{t('record.noSpeech')}</p>
               </div>
             ) : (
               <div
@@ -558,7 +558,7 @@ function HistoryItem({
                   </div>
                 </div>
                 {downloadStatus === 'ok' && downloadPath && (
-                  <div className="col-span-2 mt-1 flex items-center gap-2 text-xs text-success break-all">
+                  <div className="col-span-2 mt-1 flex items-center gap-2 text-xs text-success-strong break-all">
                     <span className="min-w-0 truncate">{t('record.savedTo', { path: downloadPath })}</span>
                     <button
                       onClick={() => void invoke('reveal_file_in_folder', { filePath: downloadPath })}

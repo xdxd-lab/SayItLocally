@@ -569,7 +569,7 @@ export default function Overlay() {
               {/* 卡片必須說清它為什麼在這裡。reason 以前只進日誌，介面一律顯示
                   「當前目標不支援直接寫入」—— 而插入卡死那條路上，文字**可能已經
                   寫進去了**，那句話是錯的，會讓使用者再粘一遍。 */}
-              <span className="block text-xs" style={{ color: copyError ? '#fca5a5' : 'var(--overlay-text-dim)' }}>
+              <span className="block text-xs" style={{ color: copyError ? '#fca5a5' : 'var(--overlay-text-muted)' }}>
                 {copyError
                   ? t('overlay.copyFailedHint')
                   : t(fallbackHintKey(fallbackReason))}
@@ -720,7 +720,7 @@ export default function Overlay() {
               {/* 內容驅動尺寸：小預設，隨文字增行慢慢變大，超過 3 行才滾動，只顯示最新內容 */}
               <div
                 className="flex max-h-[72px] flex-col justify-end overflow-hidden text-left text-sm leading-6"
-                style={{ color: hasStreamingText ? 'var(--overlay-text)' : 'var(--overlay-text-dim)' }}
+                style={{ color: hasStreamingText ? 'var(--overlay-text)' : 'var(--overlay-text-muted)' }}
               >
                 <div>
                   {hasStreamingText ? streamingText : t('overlay.listening')}

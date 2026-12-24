@@ -93,7 +93,7 @@ export default function WorkModeSection({ value, onChange }: Props) {
               <button
                 type="button"
                 onClick={scrollToConfig}
-                className={`${badgeClass} transition-colors hover:bg-warning/20`}
+                className={`${badgeClass} underline-offset-2 hover:underline`}
               >
                 {badgeBody}
               </button>

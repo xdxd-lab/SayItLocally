@@ -184,7 +184,7 @@ const Select = forwardRef<HTMLButtonElement, SelectProps>(
                     'flex w-full items-center justify-between text-left transition-colors',
                     sm ? 'rounded px-2 py-1.5 text-xs' : 'px-3 py-2 text-sm',
                     option.value === value
-                      ? 'bg-primary/5 text-primary font-medium'
+                      ? 'bg-primary/5 text-primary-strong font-medium'
                       : 'text-foreground hover:bg-accent',
                   )}
                 >
