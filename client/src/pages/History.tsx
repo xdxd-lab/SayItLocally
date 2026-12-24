@@ -34,6 +34,7 @@ import {
   getSetting,
   type HistoryRecord,
 } from '@/services/store'
+import { forgetDeletedHistoryEdit, onHistoryEditSaved, saveHistoryEdit } from '@/stores/historyEdits'
 import type { TranslationKey } from '@/i18n'
 import { useT } from '@/i18n/useT'
 import { applyTextTransforms, restoreHotwordSpacing } from '@/services/textPostProcess'
@@ -515,6 +516,7 @@ export default function History() {
       const audioFilePath = recordingToDelete(asked, records)
       if (audioFilePath) await bridge.deleteAudioFile(audioFilePath)
       await deleteHistory(id)
+      forgetDeletedHistoryEdit(id)
       deletedIdRef.current = id
       void loadRecords(debouncedKeyword, visibleCount, favoriteOnly)
     } catch {
@@ -533,24 +535,17 @@ export default function History() {
     setRecords((prev) => prev.map((r) => (r.id === id ? { ...r, favorite: nextFavorite } : r)))
   }
 
-  const handleEdit = async (id: string, nextText: string) => {
-    const editedAt = Date.now()
-    const patch = {
-      llmText: nextText,
-      charCount: nextText.length,
-      isEmpty: !nextText.trim(),
-      manualEditedAt: editedAt,
-    }
-    await updateHistoryRecord(id, patch)
-    // 區域性更新，避免整頁重新整理丟失展開態/滾動位置
+  // [自訂] 修改確實存好才更新列表，包括離開本頁期間才存好的。
+  // 區域性更新，避免整頁重新整理丟失展開態/滾動位置
+  useEffect(() => onHistoryEditSaved((id, patch) => {
     setRecords((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)))
-  }
+  }), [])
 
   /**
    * 記下「這條的 ASR 糾錯已提交 / 已撤回」。
    *
    * 只寫 asrCorrection* 三個欄位，**不動 llmText / charCount / manualEditedAt** ——
-   * 糾正的是識別原文，正文和統計不該被它帶著改（handleEdit 改的才是正文）。
+   * 糾正的是識別原文，正文和統計不該被它帶著改（saveHistoryEdit 改的才是正文）。
    */
   const handleSaveAsrCorrection = async (id: string, patch: Partial<HistoryRecord>) => {
     await updateHistoryRecord(id, patch)
@@ -766,7 +761,7 @@ export default function History() {
         onDelete={(id) => setPendingDelete(records.find((r) => r.id === id) ?? null)}
         onToggleFavorite={handleToggleFavorite}
         onReprocess={handleReprocess}
-        onEdit={handleEdit}
+        onEdit={saveHistoryEdit}
         onSaveAsrCorrection={handleSaveAsrCorrection}
         highlight={debouncedKeyword}
         emptyText={t(EMPTY_TEXT_KEYS[listState] ?? 'history.empty')}

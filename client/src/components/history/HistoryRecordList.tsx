@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Trash2, VolumeX, Star, Play, Pause, RotateCcw, Loader2, Download, Copy, X, FolderOpen, Pencil, ChevronDown, ChevronUp, SpellCheck } from 'lucide-react'
 import { Tooltip } from '@/components/ui/tooltip'
 import { SuccessCheck } from '@/components/ui/success-check'
@@ -11,8 +11,9 @@ import { getLocale, t } from '@/i18n'
 import { useT } from '@/i18n/useT'
 import { historyFailureReasonDisplay } from '@/i18n/displayNames'
 import { describeLocalModelError, errorDetailText } from '@/lib/errorMessages'
-import { saveOrRevert } from '@/lib/saveOrRevert'
+import { isImeKey } from '@/lib/imeKey'
 import { addRuntimeEvent } from '@/services/debugLog'
+import { discardFailedHistoryEdit, getFailedHistoryEdit, getHistoryEdit, subscribeHistoryEdits } from '@/stores/historyEdits'
 import { useRecordingPlayback } from './useRecordingPlayback'
 import { AudioProgressBar } from './AudioProgressBar'
 import { AsrCorrectionDialog } from './AsrCorrectionDialog'
@@ -41,7 +42,7 @@ interface HistoryRecordListProps {
   onDelete: (id: string) => Promise<void> | void
   onToggleFavorite?: (id: string, nextFavorite: boolean) => Promise<void> | void
   onReprocess?: (record: HistoryRecord) => Promise<void> | void
-  /** 手工編輯轉換結果並儲存 */
+  /** 手工編輯轉換結果並儲存。存檔失敗的文字由 stores/historyEdits 保留 */
   onEdit?: (id: string, nextText: string) => Promise<void> | void
   /** 記下「這條的 ASR 糾錯已提交/已撤回」，由頁面寫回本地記錄 */
   onSaveAsrCorrection?: (id: string, patch: Partial<HistoryRecord>) => Promise<void> | void
@@ -121,7 +122,9 @@ function HistoryItem({
   const [expanded, setExpanded] = useState(false)
   const [editing, setEditing] = useState(false)
   const [editText, setEditText] = useState('')
-  const [editFailed, setEditFailed] = useState(false)
+  // [自訂] 存檔失敗的修改留在頁面之外，回到這一筆時會重新打開編輯框
+  const unsaved = useSyncExternalStore(subscribeHistoryEdits, () => getFailedHistoryEdit(record.id))
+  const editFailed = Boolean(unsaved)
   const [reprocessing, setReprocessing] = useState(false)
   const [reprocessError, setReprocessError] = useState('')
   const [downloading, setDownloading] = useState(false)
@@ -180,40 +183,59 @@ function HistoryItem({
   textRef.current = text
   onEditRef.current = onEdit
 
-  const startEdit = useCallback(() => {
-    editTextRef.current = text
+  const openEditor = useCallback((initial: string) => {
+    editTextRef.current = initial
     editingRef.current = true
-    setEditText(text)
-    setEditFailed(false)
+    setEditText(initial)
     setEditing(true)
-  }, [text])
+  }, [])
+
+  // 上一次修改還在寫入時，從那份文字接著改
+  const startEdit = useCallback(() => {
+    openEditor(getHistoryEdit(record.id)?.text ?? text)
+  }, [openEditor, record.id, text])
 
   // 提交：僅當仍在編輯且內容有變化時寫回。冪等——重複呼叫（失焦後又卸載）不會重複儲存。
-  const commitEdit = useCallback(async () => {
+  const commitEdit = useCallback(() => {
     if (!editingRef.current) return
     editingRef.current = false
     setEditing(false)
     const next = editTextRef.current
-    if (!onEditRef.current || next === textRef.current) return
-    const onSave = onEditRef.current
-    // [自訂] 存不進去就回到編輯狀態並保留改過的文字，不讓它無聲消失
-    const saved = await saveOrRevert(async () => onSave(next), () => {
-      editTextRef.current = next
-      editingRef.current = true
-      setEditText(next)
-      setEditing(true)
-    })
-    setEditFailed(!saved)
-  }, [])
+    if (!onEditRef.current) return
+    // [自訂] 失敗的修改沒有再改也要重試；改回資料庫裡的內容就不必存了
+    const pending = getHistoryEdit(record.id)
+    if (pending?.status === 'failed') {
+      if (next === textRef.current) {
+        discardFailedHistoryEdit(record.id)
+        return
+      }
+    } else if (next === (pending?.text ?? textRef.current)) return
+    void onEditRef.current(next)
+  }, [record.id])
 
   // 取消：不儲存，直接退出（後續失焦/卸載因 editingRef=false 而跳過）。
   const cancelEdit = useCallback(() => {
     editingRef.current = false
     setEditing(false)
-  }, [])
+    discardFailedHistoryEdit(record.id)
+  }, [record.id])
+
+  // [自訂] 存不進去就回到編輯狀態並保留改過的文字，離開再回來也一樣；
+  // 從頁面上方重試時先收起編輯框，又失敗才會再打開
+  const lastUnsavedRef = useRef(unsaved)
+  useEffect(() => {
+    const previous = lastUnsavedRef.current
+    lastUnsavedRef.current = unsaved
+    if (unsaved) {
+      if (!editingRef.current) openEditor(unsaved.text)
+    } else if (previous && editingRef.current && editTextRef.current === previous.text) {
+      editingRef.current = false
+      setEditing(false)
+    }
+  }, [openEditor, unsaved])
 
   // 離開頁面（元件卸載）時若仍在編輯，自動儲存。
-  useEffect(() => () => { void commitEdit() }, [commitEdit])
+  useEffect(() => () => commitEdit(), [commitEdit])
 
   const handleDownloadAudio = useCallback(async () => {
     if (!record.audioFilePath || downloading) return
@@ -274,8 +296,10 @@ function HistoryItem({
                   aria-label={t('record.editText')}
                   rows={Math.min(Math.max(editText.split('\n').length, 2), 12)}
                   className="w-full resize-y rounded-md border border-input-border bg-input-bg px-2.5 py-1.5 text-sm leading-relaxed focus:border-input-focus-border focus:outline-none"
-                  onBlur={() => { void commitEdit() }}
+                  onBlur={commitEdit}
                   onKeyDown={(e) => {
+                    // [自訂] 選字時按 Esc 是取消選字，不能連同整段修改一起丟掉
+                    if (isImeKey(e.nativeEvent)) return
                     // Esc 取消（不儲存）；Ctrl/Cmd+Enter 立即儲存（失焦觸發提交）
                     if (e.key === 'Escape') { e.preventDefault(); cancelEdit() }
                     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); (e.target as HTMLTextAreaElement).blur() }
@@ -285,7 +309,7 @@ function HistoryItem({
                 {editFailed && (
                   <p role="alert" className="mt-1 text-xs text-destructive-strong">
                     {t('history.saveFailed')}{' '}
-                    <button type="button" onClick={() => void commitEdit()} className="underline underline-offset-2">{t('common.retry')}</button>
+                    <button type="button" onClick={commitEdit} className="underline underline-offset-2">{t('common.retry')}</button>
                   </p>
                 )}
               </div>
