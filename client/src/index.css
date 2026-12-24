@@ -19,11 +19,11 @@
     --secondary: 240 4.8% 95.9%;
     --secondary-foreground: 240 5.9% 10%;
     --muted: 240 4.8% 95.9%;
-    --muted-foreground: 240 3.8% 46.1%;
+    --muted-foreground: 240 3.8% 45%;
     --accent: 240 4.8% 95.9%;
     --accent-foreground: 240 5.9% 10%;
-    --destructive: 0 84% 60%;
-    --destructive-foreground: 0 0% 98%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 100%;
     --destructive-strong: 0 74% 46%;
     --border: 240 5.9% 90%;
     --input: 240 5.9% 90%;
@@ -692,7 +692,7 @@
   user-select: none;
 }
 
-:where(html.platform-mac) :where(input, textarea, [contenteditable]:not([contenteditable="false"]), pre, code, kbd, samp, .font-mono, .text-destructive, [class*="text-red-"], [role="alert"], .mac-selectable) {
+:where(html.platform-mac) :where(input, textarea, [contenteditable]:not([contenteditable="false"]), pre, code, kbd, samp, .font-mono, .text-destructive, .text-destructive-strong, [class*="text-red-"], [role="alert"], .mac-selectable) {
   -webkit-user-select: text;
   user-select: text;
 }

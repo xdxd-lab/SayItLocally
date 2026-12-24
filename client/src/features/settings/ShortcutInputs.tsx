@@ -251,7 +251,7 @@ export function PTTShortcutInput({
         </div>
       </div>
       {validateError && (
-        <p className="mt-1.5 text-xs text-destructive">{validateError}</p>
+        <p className="mt-1.5 text-xs text-destructive-strong">{validateError}</p>
       )}
       {shortcutWarning && (
         <p className="mt-1.5 text-xs text-amber-500">{shortcutWarning}</p>
@@ -456,7 +456,7 @@ export function ComboShortcutInput({
         </div>
       </div>
       {conflict && (
-        <p className="mt-1.5 text-xs text-destructive">{conflict}</p>
+        <p className="mt-1.5 text-xs text-destructive-strong">{conflict}</p>
       )}
       {showMiddleHint && value === 'MButton' && (
         <p className="mt-1.5 text-xs text-amber-500">{t('shortcutInput.middleMouseWarning')}</p>

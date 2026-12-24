@@ -400,7 +400,7 @@ export function ConfigExportDialog({
           {t('configTransfer.reading')}
         </div>
       ) : loadError ? (
-        <div className="mt-4 rounded-xl border border-destructive/25 bg-destructive/[0.07] px-3.5 py-2.5 text-xs text-destructive">
+        <div className="mt-4 rounded-xl border border-destructive/25 bg-destructive/[0.07] px-3.5 py-2.5 text-xs text-destructive-strong">
           {loadError}
         </div>
       ) : isFull ? (

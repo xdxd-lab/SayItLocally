@@ -269,14 +269,14 @@ export default function BackupSection() {
             <SavedPath label={t('backup.savedToLabel')} path={fullPath} success onOpen={() => revealFile(fullPath)} />
           )}
           {fullProgressError && (
-            <div className="mt-2 rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            <div className="mt-2 rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive-strong">
               {t('backup.exportFailed', { message: fullProgressError })}
             </div>
           )}
         </div>
 
         {actionError && (
-          <div className="mt-4 rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">
+          <div className="mt-4 rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive-strong">
             {actionError}
           </div>
         )}

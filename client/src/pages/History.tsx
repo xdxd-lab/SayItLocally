@@ -746,8 +746,8 @@ export default function History() {
       {exportResult?.canceled && (
         <p className="mb-3 text-xs text-muted-foreground">{t('history.exportCanceled')}</p>
       )}
-      {exportError && <p role="alert" className="mb-3 text-xs text-destructive">{exportError}</p>}
-      {actionError && <p role="alert" className="mb-3 text-xs text-destructive">{t(actionError)}</p>}
+      {exportError && <p role="alert" className="mb-3 text-xs text-destructive-strong">{exportError}</p>}
+      {actionError && <p role="alert" className="mb-3 text-xs text-destructive-strong">{t(actionError)}</p>}
 
       {loadFailed && (
         <Feedback

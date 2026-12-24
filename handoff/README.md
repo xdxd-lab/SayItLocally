@@ -29,17 +29,18 @@
 
 - 預設分支為 `hardening/local-only`，App 版本 0.1.0。曾發布 `v0.2.6-local.1`，只含原始碼。
 - 早期的 0.2.5 建置過一次但沒有開啟，之後的版本沒有建置過。**所有 App 行為都未經實機驗證。**
-- 2026-12-24 逐頁核對介面說明與實際行為並修正，見 [SC-85](../security/scan-log.md#sc-85-介面說明與實際行為對齊)。同日補上刪除前確認、失敗提示與鍵盤操作，見 [SC-87](../security/scan-log.md#sc-87-刪除前確認與失敗提示) 與 [SC-88](../security/scan-log.md#sc-88-刪除錄音與失敗提示的修正)。版面未目視驗證。
+- 2026-12-24 逐頁核對介面說明與實際行為並修正，見 [SC-85](../security/scan-log.md#sc-85-介面說明與實際行為對齊)。同日補上刪除前確認、失敗提示與鍵盤操作，見 [SC-87](../security/scan-log.md#sc-87-刪除前確認與失敗提示) 與 [SC-88](../security/scan-log.md#sc-88-刪除錄音與失敗提示的修正)。以上隨 [PR #47](https://github.com/xdxd-lab/SayItLocally/pull/47) 與 [PR #48](https://github.com/xdxd-lab/SayItLocally/pull/48) 合併。之後補強主題文字對比，見 [SC-89](../security/scan-log.md#sc-89-停用功能的入口與文字對比)。版面未目視驗證。
 - 擁有者於 2026-12-24 表示暫不安裝 LuLu，首次建置與實機驗證繼續等待。
-- 相依套件警示（L-103）：`react-router` 已更新至 7.18.8，對應 #86、#87、#88；`minimatch` 已更新至 11.0.15，對應 #89。合併後待 GitHub 重新掃描。剩下的 #45（`glib`）受上游約束，僅影響 Linux。#90（`semver`，僅開發依賴）由 GitHub 自動略過，未更新。見 [SC-79](../security/scan-log.md#sc-79-相依套件安全更新l-103)、[SC-83](../security/scan-log.md#sc-83-react-router-再更新l-103) 與 [SC-84](../security/scan-log.md#sc-84-minimatch-再更新l-103)。
-- 測試基準：Rust 640 通過、0 失敗、9 忽略，另排除 1 項。Vitest 796 項，779 通過，17 項既有失敗見 [清單](vitest-known-failures-17.txt)，改名時需附對照。
+- 相依套件警示（L-103）：`react-router` 已更新至 7.18.8，對應 #86、#87、#88；`minimatch` 已更新至 11.0.15，對應 #89，四筆都已由 GitHub 關閉。只剩 #45（`glib`）開啟，受上游約束，僅影響 Linux。#90（`semver`，僅開發依賴）由 GitHub 自動略過，未更新。見 [SC-79](../security/scan-log.md#sc-79-相依套件安全更新l-103)、[SC-83](../security/scan-log.md#sc-83-react-router-再更新l-103) 與 [SC-84](../security/scan-log.md#sc-84-minimatch-再更新l-103)。
+- 雲端 [run 51462959265](https://github.com/xdxd-lab/SayItLocally/actions/runs/51462959265) 在 `1dd74b5` 通過：安裝相依套件、建置前端、簡體掃描與內附音檔辨識都成功；Rust 641 通過、0 失敗、9 忽略，Vitest 779 通過、17 項既有失敗。沒有打包 `.app`。
+- 測試基準（本機）：Rust 640 通過、0 失敗、9 忽略，另排除 1 項。Vitest 865 項，848 通過，17 項既有失敗見 [清單](vitest-known-failures-17.txt)，改名時需附對照。
 
 ## 4. 未完成事項
 
 可先處理：
 
-1. `npm run lint` 已無錯誤，指令會成功。仍有 25 筆警告：`no-unused-vars` 21、`no-explicit-any` 4。
-2. 在雲端執行 `cloud-smoke.yml`，確認相依更新後的安裝與打包，以及已接入的簡體掃描（L-109）。
+1. `npm run lint` 仍有 25 筆警告：`no-unused-vars` 21、`no-explicit-any` 4。
+2. 半透明文字（例如 `text-muted-foreground/50`）與按鈕滑過時的對比，還沒有逐一檢查。
 3. L-106 的正體用詞誤改仍待處理，全漢字日文也會被轉換。
 4. L-104 的一般 CDN 相容性，須在允許連網下載模型時核對實際轉址主機。
 
@@ -47,8 +48,15 @@
 
 1. 在 Apple Silicon macOS 建置 v0.1.0，核對 `.app` 的 `Contents/Resources` 是否附上第三方聲明與授權檔（L-112）。
 2. 驗證錄音辨識、Metal、焦點與貼上、頁面切換、ZIP 還原及對外連線。待驗項目見 [安全與隱私強化紀錄](../security/README.md)中標示待驗證者，以及 L-101。
-3. 測「千問」的自然辨識正確率。`local_transcribe` 沒有熱詞參數，本機沒有熱詞加成可測。
-4. 通過後先決定新的 fork 專屬版本標籤，取得發布授權再建立。遠端的 `v0.1.0` 是上游標籤，指向 `e9f0859`，不得覆寫。
+3. 逐項確認介面，這些只有邏輯測試，沒有實際看過畫面：
+   - 下拉選單的滑鼠與鍵盤操作；Tab 順序、彈窗關閉後的焦點，以及一次 Esc 只關一層。
+   - 短版懸浮窗的提示有沒有被裁掉，例如「AI 未整理，已插入原文」。
+   - 在自己的視窗口述：焦點在輸入框時貼上，不在時顯示結果卡。
+   - 首次使用嚮導的語音測試。
+   - 視窗縮到 800×600 時的版面。
+   - 深色主題的按鈕、錯誤訊息與次要文字。
+4. 測「千問」的自然辨識正確率。`local_transcribe` 沒有熱詞參數，本機沒有熱詞加成可測。
+5. 通過後先決定新的 fork 專屬版本標籤，取得發布授權再建立。遠端的 `v0.1.0` 是上游標籤，指向 `e9f0859`，不得覆寫。
 
 擁有者自行操作：Time Machine 排除 App 資料夾（L-31）、安裝 LuLu（L-54）、使用 Ollama 時停用雲端模型（L-62）。
 
