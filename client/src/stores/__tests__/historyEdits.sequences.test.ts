@@ -162,7 +162,7 @@ const outcomes = (world: World): Record<string, () => void> => ({
     recognizedEmpty: world.recognition.empty,
     recognizeFail: world.recognition.fail,
     timeout: () => {
-      if (!world.write) world.lateResults.add(world.recognition!.result)
+      world.lateResults.add(world.recognition!.result)
       waitLong()
     },
   }),
