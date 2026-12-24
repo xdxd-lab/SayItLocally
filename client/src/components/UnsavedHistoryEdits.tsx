@@ -26,7 +26,11 @@ export default function UnsavedHistoryEdits() {
   if (unsaved.length === 0) return null
 
   // 寫入送出後就收不回來，等這次重試有結果才能捨棄
-  const retrying = unsaved.some((edit) => edit.status === 'saving')
+  const retrying = unsaved.some((edit) => edit.status === 'saving' && !edit.locked)
+  // 重新辨識中的只能看與拷貝，重試與捨棄都會略過
+  const locked = unsaved.some((edit) => edit.locked)
+  const allLocked = unsaved.every((edit) => edit.locked)
+  const detail = [retrying && t('history.unsavedRetrying'), locked && t('history.unsavedReprocessing')].filter(Boolean).join(' ')
 
   const copy = async () => {
     try {
@@ -43,14 +47,14 @@ export default function UnsavedHistoryEdits() {
       <Feedback
         tone="warning"
         message={t('history.unsavedEdits', { count: unsaved.length })}
-        detail={retrying ? t('history.unsavedRetrying') : undefined}
+        detail={detail || undefined}
         actions={[
-          { label: t('common.retry'), onClick: () => void retryHistoryEdits() },
+          { label: t('common.retry'), onClick: () => void retryHistoryEdits(), disabled: allLocked },
           {
             label: t(copyState === 'copied' ? 'record.copied' : copyState === 'failed' ? 'history.unsavedCopyFailed' : 'history.unsavedCopy'),
             onClick: () => void copy(),
           },
-          { label: t('history.unsavedDiscard'), onClick: requestHistoryDiscard, disabled: retrying },
+          { label: t('history.unsavedDiscard'), onClick: requestHistoryDiscard, disabled: retrying || allLocked },
         ]}
       />
       {discarding && (

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { Trash2, VolumeX, Star, Play, Pause, RotateCcw, Loader2, Download, Copy, X, FolderOpen, Pencil, ChevronDown, ChevronUp, SpellCheck } from 'lucide-react'
 import { Tooltip } from '@/components/ui/tooltip'
 import { SuccessCheck } from '@/components/ui/success-check'
@@ -19,10 +19,12 @@ import {
   commitHistoryDraft,
   getFailedHistoryEdit,
   getHistoryDraft,
+  getHistoryReprocessNotice,
   isHistoryReprocessing,
   openHistoryDraft,
   submitHistoryDraft,
   subscribeHistoryEdits,
+  type HistoryReprocessNotice,
 } from '@/stores/historyEdits'
 import { useRecordingPlayback } from './useRecordingPlayback'
 import { AudioProgressBar } from './AudioProgressBar'
@@ -105,6 +107,15 @@ function highlightText(text: string, keyword: string) {
   return parts
 }
 
+/** [自訂] 重新辨識沒有寫入結果的說明。 */
+function reprocessNoticeText(notice: HistoryReprocessNotice): string {
+  if (notice.kind === 'kept') return t('record.reprocessKept', { reason: historyFailureReasonDisplay(notice.reason) })
+  const reason = errorDetailText(notice.error)
+  // [自訂] SC-35：本機模型錯誤使用與聽寫及語音引擎測試相同的提示。
+  const modelError = describeLocalModelError(notice.error)
+  return t('record.reprocessFailed', { reason: modelError ? `${modelError.message} ${reason}` : reason })
+}
+
 function HistoryItem({
   record,
   onDelete,
@@ -137,7 +148,8 @@ function HistoryItem({
   const editFailed = useSyncExternalStore(subscribeHistoryEdits, readFailed, readFailed)
   const readReprocessing = () => isHistoryReprocessing(record.id)
   const reprocessing = useSyncExternalStore(subscribeHistoryEdits, readReprocessing, readReprocessing)
-  const [reprocessError, setReprocessError] = useState('')
+  const readNotice = () => getHistoryReprocessNotice(record.id)
+  const reprocessNotice = useSyncExternalStore(subscribeHistoryEdits, readNotice, readNotice)
   const [downloading, setDownloading] = useState(false)
   const [downloadStatus, setDownloadStatus] = useState<'idle' | 'ok' | 'fail'>('idle')
   const [downloadPath, setDownloadPath] = useState('')
@@ -169,27 +181,20 @@ function HistoryItem({
 
   const handleReprocess = useCallback(async () => {
     if (!onReprocess || reprocessing) return
-    setReprocessError('')
     try {
       await onReprocess()
     } catch (error) {
       // 原來沒有 catch：失敗只在日誌裡留一行 Unhandled promise rejection，按鈕轉完就沒下文，
       // 使用者以為點了沒反應（2026-10-19 本地模型把顯示卡跑掛那次，連著點了十來次）。
-      const reason = errorDetailText(error)
-      // [自訂] SC-35：本機模型錯誤使用與聽寫及語音引擎測試相同的提示。
-      const modelError = describeLocalModelError(error)
-      setReprocessError(modelError ? `${modelError.message} ${reason}` : reason)
-      addRuntimeEvent('warn', 'history', 'Transcribe again failed', { recordId: record.id, error: reason })
+      // [自訂] 畫面上的說明由 stores/historyEdits 保存，離開頁面再回來仍看得到。
+      addRuntimeEvent('warn', 'history', 'Transcribe again failed', { recordId: record.id, error: errorDetailText(error) })
     }
   }, [onReprocess, reprocessing, record.id])
 
   // ── 編輯：自動儲存（失焦 / 離開頁面即存，無需按鈕）──
   // [自訂] 文字與存檔結果都在 stores/historyEdits：存不進去時編輯框會留著，離開再回來也一樣。
-  const savedTextRef = useRef(text)
-  savedTextRef.current = text
-
   // 離開頁面（元件卸載）時若仍在編輯，自動儲存。
-  useEffect(() => () => commitHistoryDraft(record.id, savedTextRef.current), [record.id])
+  useEffect(() => () => commitHistoryDraft(record.id), [record.id])
 
   const handleDownloadAudio = useCallback(async () => {
     if (!record.audioFilePath || downloading) return
@@ -251,20 +256,20 @@ function HistoryItem({
                   aria-label={t('record.editText')}
                   rows={Math.min(Math.max(editText.split('\n').length, 2), 12)}
                   className="w-full resize-y rounded-md border border-input-border bg-input-bg px-2.5 py-1.5 text-sm leading-relaxed focus:border-input-focus-border focus:outline-none"
-                  onBlur={() => commitHistoryDraft(record.id, text)}
+                  onBlur={() => commitHistoryDraft(record.id)}
                   onKeyDown={(e) => {
                     // [自訂] 選字時按 Esc 是取消選字，不能連同整段修改一起丟掉
                     if (isImeKey(e.nativeEvent)) return
                     // Esc 取消（不儲存）；Ctrl/Cmd+Enter 立即儲存
                     if (e.key === 'Escape') { e.preventDefault(); cancelHistoryDraft(record.id) }
-                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); submitHistoryDraft(record.id, text) }
+                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); submitHistoryDraft(record.id) }
                   }}
                 />
                 <span className="mt-1 inline-block text-[11px] text-muted-foreground">{t(reprocessing ? 'record.editLocked' : editFailed ? 'record.editHintUnsaved' : 'record.editHint')}</span>
                 {editFailed && (
                   <p role="alert" className="mt-1 text-xs text-destructive-strong">
                     {t('history.saveFailed')}{' '}
-                    <button type="button" onClick={() => submitHistoryDraft(record.id, text)} className="underline underline-offset-2">{t('common.retry')}</button>
+                    <button type="button" onClick={() => submitHistoryDraft(record.id)} disabled={reprocessing} className="underline underline-offset-2 disabled:opacity-50">{t('common.retry')}</button>
                   </p>
                 )}
               </div>
@@ -305,6 +310,12 @@ function HistoryItem({
                   return <p>{highlightText(text, highlight)}{editedMark}</p>
                 })()}
               </div>
+            )}
+            {/* [自訂] 放在詳情外面：等辨識時常會收合或離開，回來也要看得到 */}
+            {reprocessNotice && (
+              <p role="alert" className={`mt-1 break-words text-xs ${reprocessNotice.kind === 'failed' ? 'text-destructive-strong' : 'text-muted-foreground'}`}>
+                {reprocessNoticeText(reprocessNotice)}
+              </p>
             )}
           </div>
 
@@ -529,11 +540,6 @@ function HistoryItem({
                 {downloadStatus === 'fail' && downloadPath && (
                   <div className="col-span-2 mt-1 text-xs text-destructive-strong break-all">
                     {t('record.downloadFailed', { path: downloadPath })}
-                  </div>
-                )}
-                {reprocessError && !reprocessing && (
-                  <div role="alert" className="col-span-2 mt-1 text-xs text-destructive-strong break-all">
-                    {t('record.reprocessFailed', { reason: reprocessError })}
                   </div>
                 )}
                 {/* 音訊進度條 + 倍速 */}

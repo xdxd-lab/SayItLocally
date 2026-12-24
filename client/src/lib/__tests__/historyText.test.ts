@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { historyEmptyReason, historyTextStats, reprocessedHistoryPatch } from '../historyText'
+import { historyEmptyReason, historyReprocessTimeoutMs, historyTextStats, reprocessedHistoryPatch } from '../historyText'
 
 it.each([
   ['你好世界', 4, false],
@@ -41,4 +41,13 @@ it('重新辨識有出字但被規則清空時，換成新的原因', () => {
   expect(store(before, reprocessedHistoryPatch({ ...timing, asrText: '嗯', llmText: '' }))).toMatchObject({
     asrText: '嗯', isEmpty: true, charCount: 0, failReasonCode: 'empty_after_processing',
   })
+})
+
+it.each([
+  [1, undefined, 182_000],
+  [300, 299, 780_000], // 最長的錄音等 13 分鐘
+  [0, 60, 300_000],
+  [0, undefined, 780_000], // 不知道多長時當成最長
+])('錄音 %s／%s 秒的重新辨識時限', (durationSec, audioDurationSec, expected) => {
+  expect(historyReprocessTimeoutMs({ durationSec, audioDurationSec })).toBe(expected)
 })

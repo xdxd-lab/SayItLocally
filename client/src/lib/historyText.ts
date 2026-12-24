@@ -1,4 +1,5 @@
 import { t } from '@/i18n'
+import { MAX_RECORDING_SEC } from '@/services/recorder/types'
 import type { HistoryRecord } from '@/services/store'
 
 /** [自訂] 歷史記錄的字數與是否為空，一律照實際存入的文字算，統計才對得上畫面。 */
@@ -44,4 +45,17 @@ export function reprocessedHistoryPatch(fields: ReprocessedFields): Partial<Hist
     aiProvider: fields.aiProvider ?? null,
     aiModel: fields.aiModel ?? null,
   }
+}
+
+/**
+ * [自訂] 重新辨識最多等多久：3 分鐘，再加錄音長度的 2 倍。
+ *
+ * 不沿用 computeProcessingTimeoutMs：聽寫的人在等著貼上，短錄音只等 30 秒。這裡寧可等久一點，
+ * 要容得下第一次載入模型（先核對雜湊再暖機）、顯示卡出錯後改用 CPU 重跑，以及補標點的第二次辨識。
+ */
+export function historyReprocessTimeoutMs(
+  record: Pick<HistoryRecord, 'durationSec' | 'audioDurationSec'>,
+): number {
+  const seconds = Math.max(record.durationSec || 0, record.audioDurationSec || 0) || MAX_RECORDING_SEC
+  return 180_000 + Math.ceil(seconds * 2000)
 }

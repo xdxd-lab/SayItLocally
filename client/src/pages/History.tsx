@@ -574,7 +574,7 @@ export default function History() {
   const handleReprocess = async (record: HistoryRecord) => {
     const { audioFilePath } = record
     if (!audioFilePath) return
-    await reprocessHistory(record.id, () => recognizeAgain(record.id, audioFilePath))
+    await reprocessHistory(record, () => recognizeAgain(record.id, audioFilePath))
   }
 
   const recognizeAgain = async (recordId: string, audioFilePath: string): Promise<Partial<HistoryRecord>> => {
