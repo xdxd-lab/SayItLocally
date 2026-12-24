@@ -1,6 +1,6 @@
 # [自訂] SC-57：雲端煙霧測試。只能手動觸發，不用 secrets 也不用第三方 action。
 # 在 GitHub 的 macOS runner 建置一次，下載並核對 SenseVoice 權重，對內建測試語音轉寫。
-# runner 可選：預設 Intel 的 macos-15-intel。macos-15（arm64）常因容量不足排不到。
+# runner 可選：預設 Intel 的 macos-15-intel，或 arm64 的 macos-15。兩種都遇過排不到，可換另一種重試。
 name: cloud-smoke
 
 on:
@@ -83,32 +83,13 @@ jobs:
           python3 tools/zh-scan/scan.py --converter "$converter"
 
       - name: Build the frontend
+        id: frontend
         working-directory: src/client
         run: |
           set -euo pipefail
           date -u
           npm ci
           npm run build
-
-      # SC-61：前端檢查。失敗不擋後續步驟，逐行印出失敗的測試名稱供對照既有失敗清單。
-      - name: Frontend checks
-        working-directory: src/client
-        continue-on-error: true
-        run: |
-          set -uo pipefail
-          date -u
-          status=0
-          npx tsc --noEmit || status=1
-          node scripts/check-i18n.mjs --strict || status=1
-          npx vitest run --reporter=dot --reporter=json --outputFile="$RUNNER_TEMP/vitest.json" || status=1
-          node -e '
-            const report = require(process.argv[1]);
-            const failed = report.testResults.flatMap((file) => file.assertionResults)
-              .filter((test) => test.status === "failed").map((test) => test.fullName).sort();
-            console.log(`vitest passed=${report.numPassedTests} failed=${report.numFailedTests}`);
-            for (const name of failed) console.log(`FAILED: ${name}`);
-          ' "$RUNNER_TEMP/vitest.json" || status=1
-          exit "$status"
 
       - name: Download and verify the model
         run: |
@@ -173,15 +154,34 @@ jobs:
             | tee -a "$GITHUB_STEP_SUMMARY"
           date -u
 
-      # Runs after the smoke step so its result stays visible; a failure here is
-      # reported on this step without hiding the smoke result above.
+      # Runs after the smoke step so its result stays visible. A failure here fails the job.
       - name: Run all Rust tests
         # 煙霧測試或 Breeze 失敗後照樣執行，前提是文字掃描已通過。
         if: ${{ !cancelled() && steps.zh_scan.outcome == 'success' }}
         working-directory: src/client/src-tauri
-        continue-on-error: true
         run: |
           set -euo pipefail
           date -u
           cargo test --locked --bins
           date -u
+
+      # SC-61：前端檢查。放在最後，失敗時工作會變紅，但不影響前面的辨識與 Rust 測試。逐行印出失敗的測試名稱。
+      - name: Frontend checks
+        working-directory: src/client
+        if: ${{ !cancelled() && steps.frontend.outcome == 'success' }}
+        run: |
+          set -uo pipefail
+          date -u
+          status=0
+          npx tsc --noEmit || status=1
+          node scripts/check-i18n.mjs --strict || status=1
+          npm run lint -- --max-warnings 0 || status=1
+          npx vitest run --reporter=dot --reporter=json --outputFile="$RUNNER_TEMP/vitest.json" || status=1
+          node -e '
+            const report = require(process.argv[1]);
+            const failed = report.testResults.flatMap((file) => file.assertionResults)
+              .filter((test) => test.status === "failed").map((test) => test.fullName).sort();
+            console.log(`vitest passed=${report.numPassedTests} failed=${report.numFailedTests}`);
+            for (const name of failed) console.log(`FAILED: ${name}`);
+          ' "$RUNNER_TEMP/vitest.json" || status=1
+          exit "$status"
