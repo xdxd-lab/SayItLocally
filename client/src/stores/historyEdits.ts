@@ -170,7 +170,7 @@ export function isHistoryReprocessing(id: string): boolean {
 }
 
 /**
- * 重新辨識一筆記錄並寫入結果。寫入成功後，之前的修改不再有效，重試或失焦都不會把舊文字寫回；
+ * 重新辨識一筆記錄並寫入結果。寫入有文字的結果後，之前的修改不再有效，重試或失焦都不會把舊文字寫回；
  * 辨識或寫入失敗時照樣拋錯，修改保留。
  *
  * 進行期間不能修改這一筆：否則辨識期間存好的新文字，會無聲地被辨識結果蓋掉。
@@ -190,7 +190,8 @@ export async function reprocessHistory(
     await enqueue(id, async () => {
       if (deletedIds.has(id)) return
       await updateHistoryRecord(id, patch)
-      edits.delete(id)
+      // 結果沒有文字時留著修改，那可能是這一筆僅剩的內容
+      if (!patch.isEmpty) edits.delete(id)
       notify()
       for (const listener of savedListeners) listener(id, patch)
     })

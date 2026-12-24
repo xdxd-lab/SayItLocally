@@ -367,6 +367,17 @@ describe('重新辨識', () => {
     expect(edits.getHistoryDraft('a')).toBeUndefined()
   })
 
+  it('結果沒有文字時留著沒存進去的修改，按重試才寫入', async () => {
+    await failedEdit('a', '舊修改')
+    await edits.reprocessHistory('a', async () => ({ asrText: '嗯', llmText: '', isEmpty: true }))
+    expect(edits.getUnsavedHistoryEdits().map((edit) => edit.text)).toEqual(['舊修改'])
+    edits.commitHistoryDraft('a', '嗯')
+    await settle()
+    expect(update).toHaveBeenCalledTimes(1)
+    await edits.retryHistoryEdits()
+    expect(update).toHaveBeenLastCalledWith('a', expect.objectContaining({ llmText: '舊修改', isEmpty: false }))
+  })
+
   it('期間刪除了記錄就不寫入', async () => {
     const recognition = heldRecognition()
     const done = edits.reprocessHistory('a', recognition.recognize)
@@ -374,6 +385,30 @@ describe('重新辨識', () => {
     recognition.finish()
     await done
     expect(update).not.toHaveBeenCalled()
+  })
+})
+
+describe('列表的編輯框', () => {
+  const render = async () => {
+    const { default: HistoryRecordList } = await import('@/components/history/HistoryRecordList')
+    const record = {
+      id: 'a', timestamp: 1, asrText: '原文', llmText: '原文', asrMs: 0, llmMs: 0, durationSec: 1, charCount: 2, isEmpty: false,
+    }
+    return renderToStaticMarkup(createElement(HistoryRecordList, { records: [record], onDelete: () => {}, editable: true }))
+  }
+
+  it('存檔失敗的文字留在編輯框，重新辨識期間唯讀，都有說明', async () => {
+    expect(await render()).not.toContain('<textarea')
+    await failedEdit('a', '沒存進去的字')
+    const failed = await render()
+    expect(failed).toMatch(/<textarea[^>]*>沒存進去的字</)
+    expect(failed).toContain(zhTW['record.editHintUnsaved'])
+    expect(failed).not.toMatch(/<textarea[^>]*readOnly/i)
+
+    void edits.reprocessHistory('a', () => new Promise(() => {}))
+    const locked = await render()
+    expect(locked).toMatch(/<textarea[^>]*readOnly/i)
+    expect(locked).toContain(zhTW['record.editLocked'])
   })
 })
 

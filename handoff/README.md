@@ -33,7 +33,7 @@
 - 擁有者於 2026-12-24 表示暫不安裝 LuLu，首次建置與實機驗證繼續等待。
 - 相依套件警示（L-103）：`react-router` 已更新至 7.18.8，對應 #86、#87、#88；`minimatch` 已更新至 11.0.15，對應 #89，四筆都已由 GitHub 關閉。只剩 #45（`glib`）開啟，受上游約束，僅影響 Linux。#90（`semver`，僅開發依賴）由 GitHub 自動略過，未更新。見 [SC-79](../security/scan-log.md#sc-79-相依套件安全更新l-103)、[SC-83](../security/scan-log.md#sc-83-react-router-再更新l-103) 與 [SC-84](../security/scan-log.md#sc-84-minimatch-再更新l-103)。
 - 雲端 [run 51468957887](https://github.com/xdxd-lab/SayItLocally/actions/runs/51468957887) 在 `602724e`（內容與合併後的 `1d1e280` 相同）以 Apple 晶片（macos-15，arm64）runner 通過：安裝相依套件、建置前端、簡體掃描與內附音檔辨識都成功；Rust 641 通過、0 失敗、9 忽略，Vitest 848 通過、17 項失敗（當時的既有失敗，之後已修正）。辨識使用 CPU。沒有打包 `.app`。
-- 測試基準（本機）：Rust 642 通過、0 失敗、9 忽略，另排除 1 項。Vitest 972 項全數通過，lint 沒有錯誤或警告。原本的 17 項失敗都是測試過時，已改為驗證本 fork 的行為，見 [SC-90](../security/scan-log.md#sc-90-歷史修改的保留與晚到的錄音)。
+- 測試基準（本機）：Rust 642 通過、0 失敗、9 忽略，另排除 1 項。Vitest 974 項全數通過，lint 沒有錯誤或警告。原本的 17 項失敗都是測試過時，已改為驗證本 fork 的行為，見 [SC-90](../security/scan-log.md#sc-90-歷史修改的保留與晚到的錄音)。
 
 ## 4. 未完成事項
 
