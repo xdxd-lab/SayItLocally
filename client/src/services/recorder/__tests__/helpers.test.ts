@@ -7,12 +7,23 @@ import {
   classifyMicLevel,
   judgeOsMicMute,
   hasSilenceEvidence,
+  isMicrophoneError,
   isUnconfirmedPaste,
   SLOW_SEND_INPUT_PASTE_MS,
   MIC_NO_SIGNAL_PEAK_THRESHOLD,
   MIC_LOW_RMS_THRESHOLD,
   OS_MIC_MUTE_CONFIRM_SAMPLES,
 } from '../helpers'
+
+describe('[自訂] isMicrophoneError', () => {
+  it.each(['NotAllowedError', 'NotFoundError', 'NotReadableError', 'OverconstrainedError', 'SecurityError', 'AbortError'])('%s 是麥克風的問題，不管訊息寫什麼', (name) => {
+    expect(isMicrophoneError(new DOMException('', name))).toBe(true)
+  })
+
+  it.each([new Error('NotAllowedError'), new DOMException('', 'NotSupportedError'), 'NotAllowedError', undefined, null])('其他錯誤不算（%s）', (error) => {
+    expect(isMicrophoneError(error)).toBe(false)
+  })
+})
 
 describe('hasSilenceEvidence', () => {
   const SILENCE_RMS_THRESHOLD = 0.01

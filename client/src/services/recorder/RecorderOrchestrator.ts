@@ -63,6 +63,7 @@ import { MAX_RECORDING_SEC, RECORDING_COUNTDOWN_SEC } from './types'
 import {
   summarizeAppContext as _summarizeAppContext,
   buildStatsAppId as _buildStatsAppId,
+  isMicrophoneError,
   isModifierPTTSetting as _isModifierPTTSetting,
   computeProcessingTimeoutMs as _computeProcessingTimeoutMs,
 } from './helpers'
@@ -401,7 +402,8 @@ export class RecorderOrchestrator {
     this.systemMuteTimerId = setTimeout(() => {
       this.systemMuteTimerId = null
       // 若此時已不在錄音（短按等），不再靜音，避免殘留
-      if (this.state !== 'recording') return
+      // [自訂] 本機模式在等模型載入時（startRecordingLock）就已經在收音，也算；放開或取消時會清掉這個計時器
+      if (this.state !== 'recording' && !this.startRecordingLock) return
       this.applySystemMute()
     }, 250)
   }
@@ -410,7 +412,8 @@ export class RecorderOrchestrator {
     if (this.systemMuteApplied) return
     this.systemMuteApplied = true
     void bridge.muteSystemOutput().catch((e) => {
-      this.systemMuteApplied = false
+      // [自訂] 不清 systemMuteApplied：晚到的失敗可能屬於上一次錄音，清掉會讓這一次的靜音沒人恢復。
+      // 沒靜音成功時，結束時多恢復一次也沒有作用。
       addRuntimeEvent('warn', 'recorder', 'Failed to mute system audio', { error: String(e) })
     })
   }
@@ -660,6 +663,7 @@ export class RecorderOrchestrator {
     this.overlayService.dispose()
     stopInsertionTargetTracking()
     void stopCapture().catch(() => { })
+    this.restoreSystemMuteIfNeeded() // [自訂]
     this.provider.disconnect()
   }
 
@@ -980,13 +984,33 @@ export class RecorderOrchestrator {
 
   /** [自訂] 模型載入完之前就放開：收音到這裡為止，和平常放開一樣不留尾音。載入完再辨識。 */
   private releaseWhileStarting() {
-    if (this.getAudioDurationSec() < MIN_RECORDING_SEC) {
+    const runId = this.activeRunId
+    const audioSec = this.getAudioDurationSec()
+    // 麥克風還在開啟途中就先留著：開不起來要報錯，開好了才依太短略過（見 onStartingCaptureReady）
+    if (audioSec < MIN_RECORDING_SEC && !this.capture.isOpening(runId)) {
       this.endBeforeStart('too_short')
       return
     }
     this.run.releasedWhileStarting = true
-    this.closeStartingCapture(this.activeRunId)
-    this.overlayService.showWaiting(this.activeRunId)
+    this.closeStartingCapture(runId)
+    this.restoreSystemMuteIfNeeded()
+    this.overlayService.showFinishing(audioSec, runId)
+  }
+
+  /**
+   * [自訂] 本機模式麥克風確定開好的當下，模型可能還在載入。這段聲音之後會補送辨識，
+   * 所以開了「錄音時靜音系統聲音」就從這裡開始：先響就緒提示音，響完才靜音。
+   */
+  private onStartingCaptureReady() {
+    if (this.provider.mode !== 'local') return
+    if (this.run.releasedWhileStarting) {
+      if (this.getAudioDurationSec() < MIN_RECORDING_SEC) this.endBeforeStart('too_short')
+      return
+    }
+    if (!this.settings.muteSystemAudio) return
+    this.run.readyCueGiven = true
+    this.overlayService.playReadySound()
+    this.scheduleSystemMuteIfEnabled()
   }
 
   /**
@@ -1559,6 +1583,7 @@ export class RecorderOrchestrator {
     this.startRecordingLock = true
     this.run.pendingStopWhileStarting = false
     this.run.releasedWhileStarting = false
+    this.run.readyCueGiven = false
     this.run.audioSentSamples = 0 // [自訂] 開麥前就放開時，不能拿上一次的長度來判斷
     this.timedOutProcessingContext = null
     this.micLevel.resetMuteState()
@@ -1749,6 +1774,7 @@ export class RecorderOrchestrator {
     // Wrap the async setup so stopRecording can wait for it
     let resolveCaptureReady: () => void
     this.run.captureReadyPromise = new Promise<void>((resolve) => { resolveCaptureReady = resolve })
+    let microphoneFailed = false // [自訂]
 
     try {
       // [自訂] 這次錄音已取消，或已經放開：不再收音
@@ -1781,7 +1807,10 @@ export class RecorderOrchestrator {
           this.micLevel.onFrame(pcmFrame)
         },
         this.settings.noiseSuppression,
-      ))
+      )).catch((error) => {
+        microphoneFailed = isMicrophoneError(error)
+        throw error
+      })
 
       // 先決定開啟哪個麥克風（系統預設被換成虛擬音效卡時改用真實麥克風，見 micRouting.ts），
       // 再開流。整段和 WebSocket 連線並行，不拖慢啟動。
@@ -1800,6 +1829,11 @@ export class RecorderOrchestrator {
             result = await openCapture(finalPlan.deviceId)
           }
         }
+        // [自訂] 不等 provider 連上：等待期間的音量提醒與「記住能用的麥克風」要知道開的是哪一支
+        if (this.isRunCurrent(runId)) {
+          this.activeMic = this.describeActiveMic(result, endpoints)
+          this.onStartingCaptureReady()
+        }
         return { result, plan: finalPlan, endpoints }
       })
 
@@ -1810,7 +1844,6 @@ export class RecorderOrchestrator {
         selectionAiConfigPromise,
       ])
       const { result: captureResult, plan: micPlan, endpoints: micEndpoints } = captureTaskResult
-      if (this.isRunCurrent(runId)) this.activeMic = this.describeActiveMic(captureResult, micEndpoints)
       resolveCaptureReady!()
       if (!this.isRunCurrent(runId)) {
         await this.capture.close(runId).catch(() => { }) // [自訂] 下一次錄音可能已經開了麥克風
@@ -1859,11 +1892,16 @@ export class RecorderOrchestrator {
         return
       }
       this.startRecordingLock = false
+      // [自訂] 載入完之前就放開了，麥克風也關了：直接辨識，不閃過聆聽畫面、不響提示音、不靜音也不計時
+      if (this.run.releasedWhileStarting) {
+        void this.stopRecording()
+        return
+      }
       // 若本次會走流式即時顯示，錄音一開始就讓氣泡顯示佔位，避免中途彈出+縮放導致的抖動。
       // 即時讀取供應商/WorkspaceId（避免切換供應商後快取過期，導致非即時模型也彈氣泡）。
       if (localCaptions) this.overlayService.setStreamingActive(true)
       else void this.applyStreamingActive()
-      this.overlayService.startListeningTicker(runId)
+      this.overlayService.startListeningTicker(runId, { readySound: !this.run.readyCueGiven })
       if (micPlan.reason !== 'default' && micPlan.reason !== 'explicit') {
         addRuntimeEvent(micPlan.reason === 'virtual_avoided' ? 'info' : 'warn', 'recorder',
           micPlan.reason === 'virtual_avoided'
@@ -1909,7 +1947,7 @@ export class RecorderOrchestrator {
         this.micLevel.nextProbeSequence(),
       )
       // 就緒提示音已觸發，稍後再靜音系統輸出（避免把提示音一起靜掉）
-      this.scheduleSystemMuteIfEnabled()
+      if (!this.run.readyCueGiven) this.scheduleSystemMuteIfEnabled()
       armHandsFreeTimer()
 
       // Check if PTT up arrived while we were initializing
@@ -1935,12 +1973,12 @@ export class RecorderOrchestrator {
       // 錄音啟動失敗也要恢復系統輸出，避免系統一直靜音
       this.restoreSystemMuteIfNeeded()
       addRuntimeEvent('error', 'recorder', 'Failed to start recording', { error: String(error) })
+      this.finishRun(runId) // [自訂] 要在 close 之前：麥克風還在開啟時，靠這一次已失效來收尾
       try { await this.capture.close(runId) } catch { /* ignore */ }
-      this.finishRun(runId)
       this.provider.cancel()
       // 在懸浮窗顯示錯誤資訊，讓使用者知道發生了什麼
       const errMsg = String(error)
-      if (errMsg.includes('\u9ea6\u514b\u98ce') || errMsg.includes('麥克風') || errMsg.includes('microphone') || errMsg.includes('audio')) { // i18n-allow: 匹配底層中文錯誤串
+      if (microphoneFailed || errMsg.includes('\u9ea6\u514b\u98ce') || errMsg.includes('麥克風') || errMsg.includes('microphone') || errMsg.includes('audio')) { // i18n-allow: 匹配底層中文錯誤串
         this.overlayService.showError(t('recorder.microphoneUnavailable'))
       } else {
         this.overlayService.showError(t('recorder.startFailed'))
@@ -2224,7 +2262,6 @@ export class RecorderOrchestrator {
 
     // [自訂] 「等待中」用同一種方式再按一次就是結束，規則同放開按鍵。按住說話時按免持是改成免持，不算
     if (this.startRecordingLock && this.provider.mode === 'local' && isHandsFree === this.handsFreeMode) {
-      this.run.pendingStopWhileStarting = true
       this.releaseWhileStarting()
       return
     }

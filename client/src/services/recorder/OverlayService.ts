@@ -142,7 +142,7 @@ export class OverlayService {
   private readySoundCtx: AudioContext | null = null
   private readyTonesPlaying = 0
 
-  private playReadySound() {
+  playReadySound() {
     if (!this.readySoundEnabled) return
     try {
       if (!this.readySoundCtx || this.readySoundCtx.state === 'closed') {
@@ -316,12 +316,30 @@ export class OverlayService {
     })
   }
 
-  startListeningTicker(token = 0) {
+  /**
+   * [自訂] 模型載入完之前就放開：麥克風已關，等載入完再辨識。文字要和「等待中」不同，
+   * 否則這時再按一次會以為在錄下一段。Esc 仍可取消這一次。
+   */
+  showFinishing(elapsedSec: number, token: number) {
+    this.currentState = 'thinking'
+    this.clearMicSourceHint()
+    this.enterTransientState('cancel_recording', token)
+    void bridge.updateOverlay({
+      state: 'thinking',
+      thinkingNote: 'finishing',
+      elapsedSec: clampSec(elapsedSec),
+      ...this.getMicSourceHintPayload(),
+      ...this.getCommonPayload(),
+    })
+  }
+
+  /** @param options.readySound [自訂] 提示音已經提早響過時傳 false。 */
+  startListeningTicker(token = 0, options: { readySound?: boolean } = {}) {
     this.currentState = 'listening'
     this.stopListeningTicker()
     // 真實錄音代次才開啟全域性 Esc；PTT Lab 等 token=0 的預覽絕不吞系統按鍵。
     this.enterTransientState(token > 0 ? 'cancel_recording' : 'off', token)
-    this.playReadySound()
+    if (options.readySound !== false) this.playReadySound()
     // 採集鏈路已經成功啟動時立刻釋出 listening；不要再為 ticker 的首個 33ms
     // 人為保留 waiting。PCM 隨後仍透過 pushListeningBars 驅動真實波形。
     this.pushListeningBars(undefined, true)

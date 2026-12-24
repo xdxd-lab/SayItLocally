@@ -70,6 +70,7 @@
   "overlay.copied": "已拷貝",
   "overlay.dismissAria": "關閉辨識文字提示",
   "overlay.noText": "（無文字）",
+  "overlay.finishingPrevious": "正在完成上一段",
   "overlay.awaitingLateResult": "已逾時，仍在等待結果",
   "overlay.failureRecoverFromHistory": "錄音已儲存，可在歷史記錄中重新辨識。",
   "overlay.failureNoRecording": "這次沒有留下錄音，需要重新說一次。",

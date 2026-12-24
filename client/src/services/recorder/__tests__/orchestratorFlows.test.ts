@@ -211,6 +211,14 @@ function lastPresented(): string | undefined {
   return (calls[calls.length - 1]?.[0] as { state?: string } | undefined)?.state
 }
 
+/** 懸浮視窗現在的內容：不分 present 或 update，取最後送出的那一次。 */
+function overlayNow(): Record<string, unknown> {
+  const sent = [vi.mocked(bridge.presentOverlay), vi.mocked(bridge.updateOverlay)]
+    .flatMap(({ mock }) => mock.calls.map((call, i) => ({ order: mock.invocationCallOrder[i], payload: call[0] })))
+    .sort((a, b) => a.order - b.order)
+  return sent[sent.length - 1].payload as Record<string, unknown>
+}
+
 function finalResult(text: string, extra: Record<string, unknown> = {}) {
   return {
     asrText: text,
@@ -515,6 +523,30 @@ describe('RecorderOrchestrator 失敗與邊界路徑', () => {
     await flush()
     expect(h.state.data).toBeNull()
     expect(orch.getState()).toBe('idle')
+  })
+
+  it('[自訂] 連線失敗與麥克風開好幾乎同時：不論先後，麥克風都會關掉', async () => {
+    await startedOrchestrator()
+    for (let gap = -12; gap <= 12; gap++) {
+      const open = vi.mocked(startCapture).getMockImplementation()!
+      let fail!: (error: Error) => void
+      let opened!: () => void
+      provider.connect.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject }))
+      vi.mocked(startCapture).mockImplementationOnce(async (...args) => {
+        await new Promise<void>((resolve) => { opened = resolve })
+        return open(...args)
+      })
+      emit('ptt-down')
+      await flush()
+      const steps = [() => fail(new Error('connect failed')), opened]
+      if (gap < 0) steps.reverse()
+      steps[0]()
+      for (let i = 0; i < Math.abs(gap); i++) await Promise.resolve()
+      steps[1]()
+      await flush()
+      expect([gap, h.state.data, orch.getState()]).toEqual([gap, null, 'idle'])
+      emit('ptt-up')
+    }
   })
 
   it('[自訂] 按 Esc 後再按一次，前一次的連線才失敗：不影響這一次的麥克風', async () => {
@@ -1144,9 +1176,23 @@ describe('[自訂] 開始錄音時模型還在載入', () => {
   let finishLoading: () => void
   let failLoading: (reason: Error) => void
   let loading: Promise<void>
+  /** 依時間順序：提示音、靜音、恢復。 */
+  let sounds: string[] = []
+  const speakerMuted = () => sounds.lastIndexOf('mute') > sounds.lastIndexOf('restore')
 
   beforeEach(async () => {
     loading = Promise.resolve()
+    sounds = []
+    vi.stubGlobal('AudioContext', class {
+      state = 'running'
+      currentTime = 0
+      destination = {}
+      suspend = async () => {}
+      createOscillator = () => ({ connect() {}, frequency: {}, start: () => { sounds.push('tone') }, stop() {} })
+      createGain = () => ({ connect() {}, gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} } })
+    })
+    vi.mocked(bridge.muteSystemOutput).mockImplementation(async () => { sounds.push('mute'); return true })
+    vi.mocked(bridge.restoreSystemOutput).mockImplementation(async () => { sounds.push('restore'); return true })
     vi.mocked(bridge.localTranscribeRaw).mockClear()
     vi.mocked(startCapture).mockClear()
     vi.mocked(stopCapture).mockClear()
@@ -1165,6 +1211,7 @@ describe('[自訂] 開始錄音時模型還在載入', () => {
 
   afterEach(() => {
     real.provider = null
+    vi.unstubAllGlobals()
     vi.mocked(invoke).mockReset().mockResolvedValue(undefined)
   })
 
@@ -1380,16 +1427,21 @@ describe('[自訂] 開始錄音時模型還在載入', () => {
     await pressWhileLoading()
     feedAudio(1.5, 1000)
     const late = lateAudio()
-    vi.mocked(bridge.presentOverlay).mockClear()
     emit('ptt-up')
-    // 不等載入完，放開的當下就關
+    // 不等載入完，放開的當下就關，畫面也換成「正在完成上一段」
     expect(stopCapture).toHaveBeenCalledTimes(1)
+    expect(overlayNow()).toMatchObject({ state: 'thinking', thinkingNote: 'finishing' })
     await flush()
-    expect(lastPresented()).toBe('waiting')
     late(3.5, 2000)
+    vi.mocked(bridge.presentOverlay).mockClear()
+    vi.mocked(bridge.updateOverlay).mockClear()
     await loaded()
     late(1, 2000)
     await flush(60)
+    // 載入完直接辨識：不閃過聆聽畫面、不響提示音，也不回到「等待中」
+    expect(new Set(overlayStates())).toEqual(new Set(['thinking']))
+    expect(overlayNow().thinkingNote).toBeUndefined()
+    expect(sounds).toEqual([])
 
     const fed = calls('local_stream_feed').map(([, body]) => (body as unknown as { audio: Uint8Array }).audio.slice().buffer)
     expect(localCaptionsEnabled ? [segments(join(fed))] : recognized().map(segments)).toEqual([[[1000, 1.5]]])
@@ -1401,25 +1453,273 @@ describe('[自訂] 開始錄音時模型還在載入', () => {
     expect(escape()[0]).toBe('off')
   })
 
-  it('放開時麥克風還沒開好：開好立刻關，不等模型，也不辨識', async () => {
-    await ready()
-    loading = new Promise((resolve) => { finishLoading = resolve })
-    const opened = holdCapture()
-    emit('ptt-down')
-    await flush()
-    expect(startCapture).toHaveBeenCalledTimes(1)
-    await release()
-    // 開到一半不能關，否則 startCapture 會出錯
-    expect(stopCapture).not.toHaveBeenCalled()
-    await opened()
-    expect(stopCapture).toHaveBeenCalledTimes(1)
-    await loaded()
-    nothingKept()
-    expect(overlayStates()).not.toContain('error')
+  describe('放開時麥克風還沒開好', () => {
+    let opened: () => Promise<void>
+    let failed: (error: Error) => Promise<void>
+    beforeEach(async () => {
+      await ready({ muteSystemAudioWhileRecording: true })
+      loading = new Promise((resolve) => { finishLoading = resolve })
+      const open = vi.mocked(startCapture).getMockImplementation()!
+      let settle!: { resolve: () => void; reject: (error: Error) => void }
+      vi.mocked(startCapture).mockImplementationOnce(async (...args) => {
+        await new Promise<void>((resolve, reject) => { settle = { resolve, reject } })
+        const result = await open(...args)
+        feedAudio(1, 2000) // 實際上 startCapture 返回前就會開始送聲音
+        return result
+      })
+      opened = async () => { settle.resolve(); await flush() }
+      failed = async (error) => { settle.reject(error); await flush() }
+      emit('ptt-down')
+      await flush()
+      expect(startCapture).toHaveBeenCalledTimes(1)
+    })
+    const denied = () => new DOMException('The request is not allowed by the user agent.', 'NotAllowedError')
+
+    it('開好：立刻關，不收聲音也不等模型，依太短處理', async () => {
+      await release()
+      // 開到一半不能關，否則 startCapture 會出錯
+      expect(stopCapture).not.toHaveBeenCalled()
+      expect(overlayNow()).toMatchObject({ state: 'thinking', thinkingNote: 'finishing' })
+      vi.mocked(bridge.hideOverlay).mockClear()
+      await opened()
+      expect(stopCapture).toHaveBeenCalledTimes(1)
+      nothingKept()
+      expect(bridge.hideOverlay).toHaveBeenCalled()
+      await loaded()
+      nothingKept()
+      expect(overlayStates()).not.toContain('error')
+      expect(sounds).toEqual([])
+      // 下一次照常
+      loading = Promise.resolve()
+      emit('ptt-down')
+      await flush()
+      expect(orch.getState()).toBe('recording')
+    })
+
+    it.each([true, false])('開不起來（先放開 %s）：顯示麥克風無法使用，不等模型', async (releasedFirst) => {
+      if (releasedFirst) await release()
+      await failed(denied())
+      expect(overlayNow()).toMatchObject({ state: 'error', errorMessage: 'recorder.microphoneUnavailable' })
+      nothingKept()
+      await loaded()
+      await release()
+      nothingKept()
+      expect(overlayNow()).toMatchObject({ state: 'error' })
+      expect(sounds).toEqual([])
+    })
+
+    it.each([true, false])('按 Esc 取消後（先放開 %s）：不論開好或失敗，都不再有動作或錯誤', async (fails) => {
+      await release()
+      pressEsc()
+      expect(overlayNow()).toMatchObject({ toastText: 'overlay.toastCanceled' })
+      if (fails) await failed(denied())
+      else await opened()
+      await loaded()
+      nothingKept()
+      expect(overlayNow()).toMatchObject({ toastText: 'overlay.toastCanceled' })
+      expect(sounds).toEqual([])
+    })
+
+    it('按 Esc 後馬上再按、又放開：這一次還在排隊，不開麥克風，當下就結束', async () => {
+      pressEsc()
+      emit('ptt-up')
+      emit('ptt-down')
+      await flush()
+      expect(escape()[0]).toBe('cancel_recording')
+      vi.mocked(bridge.hideOverlay).mockClear()
+      emit('ptt-up')
+      expect(bridge.hideOverlay).toHaveBeenCalled()
+      expect(escape()[0]).toBe('off')
+      await failed(denied())
+      await loaded()
+      nothingKept()
+      expect(startCapture).toHaveBeenCalledTimes(1)
+      expect(overlayStates()).not.toContain('error')
+      // 前一次處理完，第三次照常
+      loading = Promise.resolve()
+      emit('ptt-down')
+      await flush()
+      expect(startCapture).toHaveBeenCalledTimes(2)
+      expect(orch.getState()).toBe('recording')
+    })
+
+    it('放開後又按：不開新的一次，提示不變，結果出來後才能再錄', async () => {
+      await release()
+      emit('ptt-down')
+      await release()
+      expect(overlayNow()).toMatchObject({ thinkingNote: 'finishing' })
+      await opened()
+      nothingKept()
+      expect(startCapture).toHaveBeenCalledTimes(1)
+      await loaded()
+      loading = Promise.resolve()
+      emit('ptt-down')
+      await flush()
+      expect(orch.getState()).toBe('recording')
+    })
+  })
+
+  describe('錄音時靜音系統聲音', () => {
+    const MUTE = { muteSystemAudioWhileRecording: true }
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
+      vi.advanceTimersByTime(1000)
+    })
+    const later = async (ms: number) => { await vi.advanceTimersByTimeAsync(ms); await flush() }
+
+    it('麥克風一開好就先響提示音，響完才靜音，不等模型；載入完不再響也不再排', async () => {
+      await ready(MUTE)
+      await pressWhileLoading()
+      expect(sounds).toEqual(['tone'])
+      await later(200) // 提示音長 150 毫秒
+      expect(sounds).toEqual(['tone'])
+      await later(60)
+      expect(sounds).toEqual(['tone', 'mute'])
+      feedAudio(1)
+      await loaded()
+      expect(orch.getState()).toBe('recording')
+      await later(1000)
+      expect(sounds).toEqual(['tone', 'mute'])
+      await release()
+      expect(sounds).toEqual(['tone', 'mute', 'restore'])
+    })
+
+    it('載入在提示音響完之前就好了：照樣只靜音一次', async () => {
+      await ready(MUTE)
+      await pressWhileLoading()
+      await later(100)
+      await loaded()
+      await later(160)
+      expect(sounds).toEqual(['tone', 'mute'])
+      await later(1000)
+      expect(sounds).toEqual(['tone', 'mute'])
+    })
+
+    describe.each([['已經靜音', 300], ['還沒靜音', 100]])('%s時離開', (_name, waited) => {
+      it.each<[string, () => void]>([
+        ['放開', () => { feedAudio(1); emit('ptt-up') }],
+        ['太短', () => { feedAudio(0.2); emit('ptt-up') }],
+        ['Esc', () => { feedAudio(1); pressEsc() }],
+        ['清理', () => { feedAudio(1); orch.cleanup() }],
+      ])('%s：當下恢復，載入完也不再靜音或響提示音', async (_exit, leave) => {
+        await ready(MUTE)
+        await pressWhileLoading()
+        await later(waited)
+        expect(speakerMuted()).toBe(waited > 250)
+        leave()
+        expect(speakerMuted()).toBe(false)
+        const before = [...sounds]
+        await later(1000)
+        await loaded()
+        await later(1000)
+        expect(sounds).toEqual(before)
+        expect(sounds.filter((sound) => sound === 'tone')).toHaveLength(1)
+      })
+
+      it('模型不見了，開始不了：恢復', async () => {
+        await ready(MUTE)
+        const invokeNow = vi.mocked(invoke).getMockImplementation()!
+        let listed!: (models: unknown[]) => void
+        vi.mocked(invoke).mockImplementation(async (command, args) => command === 'list_downloaded_models'
+          ? new Promise((resolve) => { listed = resolve })
+          : invokeNow(command, args))
+        emit('ptt-down')
+        await later(waited)
+        expect(speakerMuted()).toBe(waited > 250)
+        listed([])
+        await flush()
+        expect(overlayNow()).toMatchObject({ state: 'error', errorMessage: 'recorder.startFailed' })
+        expect(speakerMuted()).toBe(false)
+        await later(1000)
+        expect(speakerMuted()).toBe(false)
+      })
+    })
+
+    it('取消後馬上再錄：前一次載入完不會解除這一次的靜音，前一次晚到的失敗也不影響恢復', async () => {
+      await ready(MUTE)
+      let rejectFirst!: (error: Error) => void
+      vi.mocked(bridge.muteSystemOutput).mockImplementationOnce(() => {
+        sounds.push('mute')
+        return new Promise((_resolve, reject) => { rejectFirst = reject })
+      })
+      await pressWhileLoading()
+      await later(300)
+      feedAudio(1)
+      const finishFirst = finishLoading
+      pressEsc()
+      emit('ptt-up')
+      expect(speakerMuted()).toBe(false)
+      await pressWhileLoading()
+      await later(300)
+      expect(speakerMuted()).toBe(true)
+      finishFirst()
+      rejectFirst(new Error('late'))
+      await later(1000)
+      expect(speakerMuted()).toBe(true)
+      feedAudio(1)
+      await loaded()
+      expect(speakerMuted()).toBe(true)
+      await release()
+      expect(speakerMuted()).toBe(false)
+      expect(sounds).toEqual(['tone', 'mute', 'restore', 'tone', 'mute', 'restore'])
+    })
+
+    it('設定關閉：提示音照舊等錄音開始才響，不靜音', async () => {
+      await ready(MUTE)
+      await pressWhileLoading()
+      pressEsc()
+      emit('ptt-up')
+      h.state.settings.muteSystemAudioWhileRecording = false
+      await orch.refreshRuntimeSettings()
+      sounds = []
+      await pressWhileLoading()
+      await later(1000)
+      expect(sounds).toEqual([])
+      await loaded()
+      await later(1000)
+      expect(sounds).toEqual(['tone'])
+    })
+
+    it('伺服器模式：照舊等錄音開始才響提示音，之後才靜音', async () => {
+      real.provider = null
+      provider.mode = 'server'
+      h.state.settings = MUTE
+      await startedOrchestrator()
+      let connected!: () => void
+      provider.connect.mockImplementation((cbs) => {
+        provider.callbacks = cbs
+        return new Promise<void>((resolve) => { connected = resolve })
+      })
+      emit('ptt-down')
+      await later(1000)
+      expect(sounds).toEqual([])
+      connected()
+      await later(200)
+      expect(sounds).toEqual(['tone'])
+      await later(100)
+      expect(sounds).toEqual(['tone', 'mute'])
+    })
+  })
+
+  it('等待時就知道開的是虛擬音效卡：沒聲音的提醒直接說出來', async () => {
+    await ready({ selectedMic: 'v1' })
+    const invokeNow = vi.mocked(invoke).getMockImplementation()!
+    vi.mocked(invoke).mockImplementation(async (command, args) => command === 'list_capture_endpoints'
+      ? [{ enumerator: '', isDefaultCommunications: false, name: 'BlackHole 2ch', isVirtual: true, isDefault: false }]
+      : invokeNow(command, args))
+    const open = vi.mocked(startCapture).getMockImplementation()!
+    vi.mocked(startCapture).mockImplementationOnce(async (...args) => ({
+      ...await open(...args), label: 'BlackHole 2ch', deviceId: 'v1',
+      devices: [{ deviceId: 'v1', groupId: 'g1', label: 'BlackHole 2ch' }],
+    }))
+    await pressWhileLoading()
+    feedAudio(2.5, 0)
+    expect(vi.mocked(bridge.updateOverlay).mock.calls.map(([payload]) => (payload as { warning?: string }).warning))
+      .toContain('overlay.warnNoSignalVirtual')
   })
 
   it.each([[false, 2], [true, 1]])('開好才發現是虛擬麥克風，要換一支重開（這時放開 %s）：共開 %s 次', async (releasedNow, times) => {
-    await ready()
+    await ready({ muteSystemAudioWhileRecording: true })
     const invokeNow = vi.mocked(invoke).getMockImplementation()!
     const endpoint = { enumerator: '', isDefaultCommunications: false }
     vi.mocked(invoke).mockImplementation(async (command, args) => command === 'list_capture_endpoints'
@@ -1443,6 +1743,7 @@ describe('[自訂] 開始錄音時模型還在載入', () => {
     await flush()
     expect(startCapture).toHaveBeenCalledTimes(times)
     if (releasedNow) expect(h.state.data).toBeNull()
+    expect(sounds).toEqual(releasedNow ? [] : ['tone'])
     await loaded()
     await release()
     expect(overlayStates()).not.toContain('error')
@@ -1615,7 +1916,7 @@ describe('[自訂] 開始錄音時模型還在載入', () => {
   })
 
   it('按 Esc 時麥克風還在開：等它開好並關掉，才開下一次的', async () => {
-    await ready()
+    await ready({ muteSystemAudioWhileRecording: true })
     loading = new Promise((resolve) => { finishLoading = resolve })
     const opened = holdCapture()
     emit('ptt-down')
@@ -1629,6 +1930,7 @@ describe('[自訂] 開始錄音時模型還在載入', () => {
     expect(startCapture).toHaveBeenCalledTimes(2)
     expect(vi.mocked(stopCapture).mock.invocationCallOrder[0])
       .toBeLessThan(vi.mocked(startCapture).mock.invocationCallOrder[1])
+    expect(sounds).toEqual(['tone']) // 只有這一次的
     expect(h.state.data).not.toBeNull()
     feedAudio(1, 2000)
     await loaded()
@@ -1725,10 +2027,14 @@ describe('[自訂] 開始錄音時模型還在載入', () => {
     await pressWhileLoading()
     feedAudio(1, 1000)
     await release()
+    const finishing = expect.objectContaining({ state: 'thinking', thinkingNote: 'finishing' })
+    expect(overlayNow()).toEqual(finishing)
     emit('ptt-down')
     await flush()
     expect(startCapture).toHaveBeenCalledTimes(1)
+    expect(overlayNow()).toEqual(finishing)
     await release()
+    expect(overlayNow()).toEqual(finishing)
     await loaded()
     await flush(60)
     expect(recognized().map(segments)).toEqual([[[1000, 1]]])

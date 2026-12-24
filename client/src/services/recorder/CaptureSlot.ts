@@ -30,6 +30,11 @@ export class CaptureSlot {
     }
   }
 
+  /** 這一次的麥克風正在開啟，還不知道開不開得起來。 */
+  isOpening(runId: number): boolean {
+    return this.opening && this.owner === runId
+  }
+
   /** 正在開啟時不動作，由 open 收尾：呼叫前要先讓 ended() 成立。 */
   async close(runId: number): Promise<void> {
     if (this.owner !== runId || this.opening) return
