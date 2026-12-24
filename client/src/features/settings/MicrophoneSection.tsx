@@ -13,8 +13,8 @@ import type { MicVolumeLevel } from './settingsMicrophone'
 const VOLUME_CONFIG: Record<MicVolumeLevel, { labelKey: TranslationKey | null; color: string; descKey: TranslationKey | null }> = {
   idle: { labelKey: null, color: '', descKey: null },
   silent: { labelKey: 'mic.level.silent', color: 'text-destructive-strong', descKey: 'mic.level.silentDesc' },
-  low: { labelKey: 'mic.level.low', color: 'text-amber-500', descKey: 'mic.level.lowDesc' },
-  normal: { labelKey: 'mic.level.normal', color: 'text-emerald-500', descKey: 'mic.level.normalDesc' },
+  low: { labelKey: 'mic.level.low', color: 'text-warning-strong', descKey: 'mic.level.lowDesc' },
+  normal: { labelKey: 'mic.level.normal', color: 'text-success-strong', descKey: 'mic.level.normalDesc' },
 }
 
 export default function MicrophoneSection({

@@ -23,6 +23,7 @@ const claude: ThemeDefinition = {
     '--card-foreground': '25 8% 20%',
     '--primary': '22 85% 38%',           // #b5490f 棕橙（Claude 標誌色）
     '--primary-foreground': '40 33% 97%',
+    '--primary-strong': '22 85% 33%',
     '--secondary': '37 22% 90%',         // #eeece7 暖灰
     '--secondary-foreground': '25 8% 20%',
     '--muted': '37 22% 90%',
@@ -31,7 +32,7 @@ const claude: ThemeDefinition = {
     '--accent-foreground': '25 8% 20%',
     '--destructive': '0 72% 51%',
     '--destructive-foreground': '0 0% 100%',
-    '--destructive-strong': '0 74% 44%',    // 米白底 5.9:1
+    '--destructive-strong': '0 74% 42%',
     '--border': '37 18% 84%',            // #ddd9d1 暖邊框
     '--input': '37 18% 84%',
     '--ring': '22 85% 38%',
@@ -54,7 +55,7 @@ const claude: ThemeDefinition = {
     '--input-border': '37 18% 84%',
     '--input-focus-border': '22 85% 38%',
     '--input-focus-ring': '22 85% 38%',
-    '--input-placeholder': '25 6% 62%',
+    '--input-placeholder': '25 6% 43%',
 
     // 狀態色（-strong 為米白底上達標的文字色，色相向暖側靠，與主題一致）
     '--success': '142 76% 36%',

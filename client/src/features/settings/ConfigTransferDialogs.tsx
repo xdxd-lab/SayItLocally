@@ -177,7 +177,7 @@ function TextButton({ onClick, children }: { onClick: () => void; children: Reac
     <button
       type="button"
       onClick={onClick}
-      className="shrink-0 rounded text-xs text-muted-foreground/70 transition-colors hover:text-foreground"
+      className="shrink-0 rounded text-xs text-muted-foreground transition-colors hover:text-foreground"
     >
       {children}
     </button>
@@ -201,7 +201,7 @@ function InfoRow({
       <span className="shrink-0 text-muted-foreground/60">{icon}</span>
       <span className="min-w-0 flex-1 truncate text-sm">{title}</span>
       {badge}
-      {meta && <span className="shrink-0 text-xs tabular-nums text-muted-foreground/80">{meta}</span>}
+      {meta && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{meta}</span>}
     </div>
   )
 }
@@ -241,13 +241,13 @@ function ChoiceRow({
       >
         {title}
       </span>
-      {meta && <span className="shrink-0 text-xs tabular-nums text-muted-foreground/70">{meta}</span>}
+      {meta && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{meta}</span>}
     </label>
   )
 }
 
 function EmptyRow({ children }: { children: ReactNode }) {
-  return <p className="px-3.5 py-3 text-xs text-muted-foreground/70">{children}</p>
+  return <p className="px-3.5 py-3 text-xs text-muted-foreground">{children}</p>
 }
 
 /** 警示條，只在真正需要提醒時出現。 */
@@ -428,7 +428,7 @@ export function ConfigExportDialog({
             />
           </Panel>
           <WarningNote>{t('configTransfer.keyWarning')}</WarningNote>
-          <p className="px-0.5 text-xs leading-relaxed text-muted-foreground/70">
+          <p className="px-0.5 text-xs leading-relaxed text-muted-foreground">
             {t('configTransfer.noHistory')}
           </p>
         </div>
@@ -519,7 +519,7 @@ export function ConfigExportDialog({
             </Panel>
           </section>
 
-          <p className="px-0.5 text-xs leading-relaxed text-muted-foreground/70">
+          <p className="px-0.5 text-xs leading-relaxed text-muted-foreground">
             {hasSelectable
               ? t('configTransfer.safeToShare')
               : t('configTransfer.nothingToShare')}
@@ -589,7 +589,7 @@ export function ConfigImportDialog({
             <div key={section.kind} className="flex items-center gap-3 px-3.5 py-2.5">
               <span className="min-w-0 flex-1 truncate text-sm">{sectionLabel(section.kind, t)}</span>
               {isSelected ? (
-                <span className="shrink-0 text-xs tabular-nums text-muted-foreground/80">
+                <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                   {t('configTransfer.changeSummary', {
                     added: section.added,
                     updated: section.updated,
@@ -597,7 +597,7 @@ export function ConfigImportDialog({
                   })}
                 </span>
               ) : (
-                <span className="shrink-0 text-xs text-muted-foreground/80">{t('configTransfer.willOverwrite')}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">{t('configTransfer.willOverwrite')}</span>
               )}
             </div>
           ))}

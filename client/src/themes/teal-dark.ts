@@ -23,6 +23,7 @@ const tealDark: ThemeDefinition = {
     '--card-foreground': '170 5% 88%',
     '--primary': '174 65% 47%',            // #2ec4b6 亮青綠
     '--primary-foreground': '180 8% 6%',
+    '--primary-strong': '174 65% 47%',
     '--secondary': '180 4% 16%',
     '--secondary-foreground': '170 5% 85%',
     '--muted': '180 4% 16%',
@@ -54,7 +55,7 @@ const tealDark: ThemeDefinition = {
     '--input-border': '180 4% 20%',
     '--input-focus-border': '174 65% 47%',
     '--input-focus-ring': '174 65% 47%',
-    '--input-placeholder': '170 3% 40%',
+    '--input-placeholder': '170 3% 54%',
 
     // 狀態色（暗底，-strong 略提亮，見 types.ts）
     '--success': '160 45% 52%',

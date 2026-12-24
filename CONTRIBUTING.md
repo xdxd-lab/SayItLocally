@@ -20,7 +20,7 @@ SayItLocally 是個人自用的 fork，不接受外部 Pull Request，也沒有�
 ```sh
 ./node_modules/.bin/tsc --noEmit
 npm run i18n:check
-npm run lint
+npm run lint -- --max-warnings 0
 ./node_modules/.bin/vitest run
 ```
 
@@ -30,9 +30,9 @@ npm run lint
 cargo test --offline --locked -- --skip keyboard::macos::tests::last_input_age_is_reported
 ```
 
-- Vitest 有 17 項既有失敗，名稱必須與 [清單](handoff/vitest-known-failures-17.txt) 完全相同，因此指令結束碼為 1。
+- Vitest 必須全數通過，lint 不得有錯誤或警告。
 - 簡體字掃描見 [說明](tools/zh-scan/README.md)。
-- 合併前手動執行 GitHub Actions 的 `cloud-smoke`。`Frontend checks` 與 `Run all Rust tests` 失敗時工作仍會顯示綠燈，要看日誌確認。
+- 合併前手動執行 GitHub Actions 的 `cloud-smoke`。任何一個步驟失敗都會讓工作變紅。
 
 ## Commit 與 Pull Request
 

@@ -64,14 +64,14 @@ function StatusIcon({ status }: { status: HealthStatus }) {
 }
 
 function levelColor(level: string) {
-  if (level === 'error') return 'text-red-500'
-  if (level === 'warn') return 'text-amber-500'
+  if (level === 'error') return 'text-destructive-strong'
+  if (level === 'warn') return 'text-warning-strong'
   return 'text-muted-foreground'
 }
 
 function levelBg(level: string) {
-  if (level === 'error') return 'bg-red-500/10 border-red-500/20'
-  if (level === 'warn') return 'bg-amber-500/10 border-amber-500/20'
+  if (level === 'error') return 'bg-destructive/5 border-destructive/20'
+  if (level === 'warn') return 'bg-warning/10 border-warning/20'
   return 'bg-muted/30 border-border'
 }
 
@@ -386,7 +386,7 @@ export default function DiagnosticsPage() {
                     aria-pressed={logFilter === tab.value}
                     onClick={() => setLogFilter(tab.value)}
                     className={`rounded-md px-2.5 py-1 text-xs transition-colors ${logFilter === tab.value
-                      ? 'bg-primary/10 text-primary'
+                      ? 'bg-primary/10 text-primary-strong'
                       : 'text-muted-foreground hover:text-foreground'
                       }`}
                   >
@@ -399,14 +399,14 @@ export default function DiagnosticsPage() {
             {/* mac-selectable：mac 上介面文字預設不可選，執行日誌要能選中拷貝（index.css） */}
             <div className="mac-selectable custom-scrollbar max-h-64 min-h-[3rem] space-y-1 overflow-y-auto">
               {filteredEvents().length === 0 ? (
-                <div className="flex h-12 items-center justify-center text-sm text-muted-foreground/50">
+                <div className="flex h-12 items-center justify-center text-sm text-muted-foreground">
                   {t(logFilter === 'errors' ? 'diagnostics.noErrors' : logFilter === 'warnings' ? 'diagnostics.noWarnings' : 'diagnostics.noLogs')}
                 </div>
               ) : (
                 filteredEvents().map((event, i) => (
                   <div key={`${event.time}-${i}`} className={`rounded border px-3 py-1.5 text-xs ${levelBg(event.level)}`}>
                     <div className="flex items-start gap-2">
-                      <span className="shrink-0 text-muted-foreground/60">{formatTime(event.time)}</span>
+                      <span className="shrink-0 text-muted-foreground">{formatTime(event.time)}</span>
                       <span className={`shrink-0 font-medium uppercase ${levelColor(event.level)}`}>{event.level}</span>
                       <span className="shrink-0 text-muted-foreground">[{event.source}]</span>
                       <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{event.message}</span>
@@ -418,7 +418,7 @@ export default function DiagnosticsPage() {
 
             {/* 底部操作欄 */}
             <div className="mt-3 flex items-center justify-between border-t border-border pt-3">
-              <span className="text-xs text-muted-foreground/50">{t('diagnostics.recentLog')}</span>
+              <span className="text-xs text-muted-foreground">{t('diagnostics.recentLog')}</span>
               <div className="flex items-center gap-0.5">
                 <Tooltip content={t('diagnostics.refreshLog')}>
                   <button

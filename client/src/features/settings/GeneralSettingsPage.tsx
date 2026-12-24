@@ -22,6 +22,7 @@ import { Segmented } from '@/components/ui/segmented'
 import AppSection from './AppSection'
 import BackupSection from './BackupSection'
 import CorruptDbCopiesSection from './CorruptDbCopiesSection'
+import { forgetAllHistoryEdits } from '@/stores/historyEdits'
 import { canConfirmHistoryClear, HISTORY_CLEAR_DELAY_MS } from './historyClearConfirmation'
 // [自訂] S18／S35 WebDAV 設定區塊已註解停用：import WebDavSection from './WebDavSection'
 import MicrophoneSection from './MicrophoneSection'
@@ -263,6 +264,7 @@ export default function GeneralSettingsPage() {
     setHistoryBusy(true)
     try {
       await bridge.historyClearRetained(...retainedHistory)
+      forgetAllHistoryEdits()
       void bridge.emit('history-updated')
       closeHistoryPrompt()
     } catch {

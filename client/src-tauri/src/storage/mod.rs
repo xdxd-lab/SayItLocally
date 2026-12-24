@@ -446,16 +446,12 @@ impl Storage {
     pub fn history_update(&self, id: &str, patch: &Value) -> SqlResult<()> {
         let db = self.conn();
 
-        let row: Option<(i64, String)> = db.query_row(
-            "SELECT list_order, raw_json FROM history_records WHERE id = ?1",
+        // [自訂] 讀不到或記錄不存在都要回報，不能讓前端以為修改已經存好。
+        let raw_json: String = db.query_row(
+            "SELECT raw_json FROM history_records WHERE id = ?1",
             params![id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        ).ok();
-
-        let (_list_order, raw_json) = match row {
-            Some(r) => r,
-            None => return Ok(()),
-        };
+            |row| row.get(0),
+        )?;
 
         let mut prev: serde_json::Map<String, Value> = serde_json::from_str(&raw_json).unwrap_or_default();
         let prev_chars = prev.get("charCount").and_then(|v| v.as_i64()).unwrap_or(0);
@@ -1254,6 +1250,25 @@ mod history_order_tests {
             .iter()
             .map(|r| r["id"].as_str().unwrap().to_string())
             .collect()
+    }
+
+    /// [自訂] 沒有寫進去就不能回報成功，前端才會留住使用者改過的字。
+    #[test]
+    fn updating_a_missing_or_unreadable_record_is_an_error() {
+        let storage = Storage::new(std::path::PathBuf::from(":memory:")).unwrap();
+        storage.history_add(&json!({ "id": "a", "llmText": "x", "charCount": 1 })).unwrap();
+        storage.history_update("a", &json!({ "llmText": "yz", "charCount": 2 })).unwrap();
+        assert_eq!(storage.history_list(None, false, None, None)[0]["llmText"], json!("yz"));
+        assert_eq!(storage.get("stats", None)["totalChars"], json!(2));
+
+        // [自訂] null 會蓋掉舊值，重新辨識靠它清除上一次的原因
+        storage.history_update("a", &json!({ "failReason": "x" })).unwrap();
+        storage.history_update("a", &json!({ "failReason": null })).unwrap();
+        assert_eq!(storage.history_list(None, false, None, None)[0]["failReason"], Value::Null);
+
+        assert!(storage.history_update("gone", &json!({ "llmText": "z" })).is_err());
+        storage.conn().execute("DROP TABLE history_records", []).unwrap();
+        assert!(storage.history_update("a", &json!({ "llmText": "z" })).is_err());
     }
 
     /// 新記錄排最前，刪掉中間一條後順序不亂，再加一條仍排最前；統計跟著增減。

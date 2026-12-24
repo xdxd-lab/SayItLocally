@@ -351,7 +351,7 @@ export default function WelcomeGuide({ onComplete }: WelcomeGuideProps) {
             <img src={appIcon} alt="SayItLocally" className="mb-6 h-20 w-20 rounded-2xl" />
             <h1 className="text-3xl font-bold tracking-tight" style={{ fontFamily: "'Nunito', sans-serif", fontWeight: 800 }}>{t('welcome.title')}</h1>
             <p className="mt-3 text-base text-muted-foreground">{t('welcome.tagline')}</p>
-            <p className="mt-1.5 text-sm text-muted-foreground/70">{t('welcome.subtitle')}</p>
+            <p className="mt-1.5 text-sm text-muted-foreground">{t('welcome.subtitle')}</p>
           </div>
         )
 
@@ -412,7 +412,7 @@ export default function WelcomeGuide({ onComplete }: WelcomeGuideProps) {
                 className={`inline-flex items-center justify-center rounded-xl border-2 px-8 py-4 text-lg font-bold transition-all ${isPressing
                   ? 'border-foreground bg-foreground text-background scale-105 shadow-xl'
                   : keyConfirmed
-                    ? 'border-emerald-500 bg-emerald-500/10 text-emerald-600'
+                    ? 'border-success bg-success/10 text-success-strong'
                     : 'border-primary/40 bg-primary/5 text-primary animate-pulse'
                   }`}
               >
@@ -433,7 +433,7 @@ export default function WelcomeGuide({ onComplete }: WelcomeGuideProps) {
               <p role="alert" className="mt-4 text-xs text-destructive-strong">{captureError}</p>
             )}
             {!keyConfirmed && !captureError && (
-              <p className="mt-4 text-xs text-muted-foreground/60">
+              <p className="mt-4 text-xs text-muted-foreground">
                 {t(IS_MAC ? 'welcome.supportedKeysMac' : 'welcome.supportedKeys')}
               </p>
             )}
@@ -481,7 +481,7 @@ export default function WelcomeGuide({ onComplete }: WelcomeGuideProps) {
                   {modelState === 'checking' ? (
                     <span className="text-xs text-muted-foreground">{t('common.checking')}</span>
                   ) : modelState === 'ready' ? (
-                    <><CheckCircle2 className="h-4 w-4 text-emerald-500" aria-hidden /><span className="text-xs text-emerald-600">{t('welcome.modelReady')}</span></>
+                    <><CheckCircle2 className="h-4 w-4 text-emerald-500" aria-hidden /><span className="text-xs text-success-strong">{t('welcome.modelReady')}</span></>
                   ) : (
                     <><AlertCircle className="h-4 w-4 text-warning-strong" aria-hidden /><span className="text-xs text-warning-strong">{modeStatus.blockedReason}</span></>
                   )}
@@ -503,7 +503,7 @@ export default function WelcomeGuide({ onComplete }: WelcomeGuideProps) {
                   placeholder={canTest
                     ? t('welcome.testPlaceholder', { key: hfLabel })
                     : t('welcome.testUnavailable')}
-                  className="w-full resize-none rounded-lg border border-input-border bg-input-bg p-3 text-sm leading-relaxed placeholder:text-muted-foreground/40 focus:border-input-focus-border focus:outline-none"
+                  className="w-full resize-none rounded-lg border border-input-border bg-input-bg p-3 text-sm leading-relaxed focus:border-input-focus-border focus:outline-none"
                   rows={4}
                   readOnly={!canTest}
                 />
@@ -528,7 +528,7 @@ export default function WelcomeGuide({ onComplete }: WelcomeGuideProps) {
               </div>
               <h2 className="text-xl font-bold">{t('welcome.needModelTitle')}</h2>
               <p className="mt-3 text-sm text-muted-foreground">{t('welcome.needModelDesc')}</p>
-              <p className="mt-1.5 text-xs text-muted-foreground/70">
+              <p className="mt-1.5 text-xs text-muted-foreground">
                 <ReadyHint template={t('welcome.needModelAfter')} keyLabel={hfLabel} />
               </p>
             </div>
@@ -543,7 +543,7 @@ export default function WelcomeGuide({ onComplete }: WelcomeGuideProps) {
             <p className="mt-3 text-sm text-muted-foreground">
               <ReadyHint template={t('welcome.readyHint')} keyLabel={hfLabel} />
             </p>
-            <p className="mt-1.5 text-xs text-muted-foreground/70">{t('welcome.readySubHint')}</p>
+            <p className="mt-1.5 text-xs text-muted-foreground">{t('welcome.readySubHint')}</p>
           </div>
         )
 
@@ -600,7 +600,7 @@ export default function WelcomeGuide({ onComplete }: WelcomeGuideProps) {
                 else if (modelState === 'ready') onComplete()
                 else goDownloadModel()
               }}
-              className="flex items-center gap-1.5 rounded-lg bg-primary px-5 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+              className="flex items-center gap-1.5 rounded-lg bg-primary px-5 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/95"
             >
               {!isLast ? t('common.next') : t(modelState === 'ready' ? 'welcome.start' : 'welcome.downloadModel')}
               <ArrowRight className="h-3.5 w-3.5" />

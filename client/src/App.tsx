@@ -12,6 +12,7 @@ import VoiceEnginePage from './features/settings/VoiceEnginePage'
 import AIServicePage from './features/settings/AIServicePage'
 import AIInstructionsPage from './features/settings/AIInstructionsPage'
 import About from './pages/About'
+import UnsavedHistoryEdits from './components/UnsavedHistoryEdits'
 import { initRecorder, cleanup } from './services/recorder'
 import { initTheme } from './stores/theme'
 import { initAiEnabled } from './stores/aiEnabled'
@@ -94,6 +95,7 @@ export default function App() {
       <div className="flex flex-1 overflow-hidden">
         <Sidebar />
         <main className="custom-scrollbar flex-1 overflow-y-auto bg-background p-8">
+          <UnsavedHistoryEdits />
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/history" element={<History />} />

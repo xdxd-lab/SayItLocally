@@ -4,6 +4,8 @@ const mocks = vi.hoisted(() => ({
   install: vi.fn(),
   recorder: vi.fn(),
   check: vi.fn(),
+  verify: vi.fn(),
+  download: vi.fn(),
 }))
 const pending = { version: '0.2.2', filePath: 'C:/Temp/SayIt-0.2.2.exe', sha512: 'verified' }
 
@@ -15,7 +17,8 @@ vi.mock('@/services/store', () => ({
   setSetting: vi.fn().mockResolvedValue(undefined),
 }))
 vi.mock('@/services/bridge', () => ({
-  verifyUpdatePackage: vi.fn().mockResolvedValue(true),
+  verifyUpdatePackage: mocks.verify,
+  downloadUpdate: mocks.download,
   installDownloadedUpdate: mocks.install,
 }))
 vi.mock('@/services/runtimeConfig', () => ({
@@ -33,6 +36,8 @@ beforeEach(() => {
   vi.useFakeTimers()
   mocks.recorder.mockReset().mockReturnValue('idle')
   mocks.install.mockReset().mockResolvedValue(undefined)
+  mocks.verify.mockReset().mockResolvedValue(true)
+  mocks.download.mockReset().mockResolvedValue('C:/Temp/new.exe')
   mocks.check.mockReset().mockResolvedValue({ hasUpdate: false, latestVersion: '0.2.1', downloadUrl: null })
 })
 afterEach(() => {
@@ -46,43 +51,44 @@ async function service() {
   return update
 }
 
-describe('installing a pending update', () => {
-  it('uses the restored package and asks the installer to reopen the app exactly once', async () => {
+/**
+ * [自訂] 本 fork 停用更新，改由原始碼建置。設定裡仍可能留著先前版本下載好的安裝包（例如還原舊備份），
+ * 這裡確認它不會被取用，也不會連網檢查。
+ */
+describe('updates stay disabled even with a leftover package in settings', () => {
+  it('does not restore the package and never launches the installer', async () => {
     const update = await service()
     await update.installPendingUpdate()
     await update.installPendingUpdate()
-    expect(mocks.install).toHaveBeenCalledExactlyOnceWith(pending.filePath, true)
-    expect(update.getAutoUpdateState().phase).toBe('installing')
+    expect(mocks.verify).not.toHaveBeenCalled()
+    expect(mocks.install).not.toHaveBeenCalled()
+    expect(update.hasPendingUpdate()).toBe(false)
+    expect(update.getAutoUpdateState()).toMatchObject({ phase: 'idle', pending: null })
   })
 
-  it.each(['recording', 'processing'])('does not restart while %s, including from About', async (state) => {
+  it.each(['recording', 'processing'])('does not install or report an error while %s, including from About', async (state) => {
     const update = await service()
     mocks.recorder.mockReturnValue(state)
     await update.installPendingUpdate()
     expect(mocks.install).not.toHaveBeenCalled()
-    expect(update.getAutoUpdateState().pending).toEqual(pending)
     expect(update.getAutoUpdateState().phase).toBe('idle')
+    expect(update.getAutoUpdateState().installError).toBeFalsy()
   })
 
-  it('retains the package after a launch failure and allows a retry', async () => {
+  it('does not check or download when asked manually', async () => {
     const update = await service()
-    mocks.install.mockRejectedValueOnce(new Error('Launch failed'))
-    await update.installPendingUpdate()
-    expect(update.getAutoUpdateState()).toMatchObject({
-      phase: 'idle', pending, installError: 'Error: Launch failed',
-    })
-    await update.installPendingUpdate()
-    expect(mocks.install).toHaveBeenCalledTimes(2)
-    expect(update.getAutoUpdateState().installError).toBeNull()
+    mocks.check.mockResolvedValue({ hasUpdate: true, latestVersion: '9.9.9', downloadUrl: 'https://updates.test/a' })
+    await expect(update.checkForUpdateNow()).resolves.toBeNull()
+    expect(mocks.check).not.toHaveBeenCalled()
+    expect(mocks.download).not.toHaveBeenCalled()
+    expect(update.getAutoUpdateState()).toMatchObject({ phase: 'idle', checkedAt: null, pending: null })
   })
 
-  it('does not let a periodic check reset the installation lock', async () => {
+  it('does not schedule periodic checks', async () => {
     const update = await service()
-    await update.installPendingUpdate()
-    await vi.advanceTimersByTimeAsync(6 * 60 * 60 * 1000)
-    expect(update.getAutoUpdateState().phase).toBe('installing')
-    expect(mocks.check).toHaveBeenCalledTimes(1)
-    await update.installPendingUpdate()
-    expect(mocks.install).toHaveBeenCalledTimes(1)
+    expect(vi.getTimerCount()).toBe(0)
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000)
+    expect(mocks.check).not.toHaveBeenCalled()
+    expect(update.getAutoUpdateState().phase).toBe('idle')
   })
 })

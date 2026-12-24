@@ -23,6 +23,7 @@ const light: ThemeDefinition = {
     '--card-foreground': '240 10% 3.9%',
     '--primary': '240 5.9% 10%',
     '--primary-foreground': '0 0% 98%',
+    '--primary-strong': '240 5.9% 10%',
     '--secondary': '240 4.8% 95.9%',
     '--secondary-foreground': '240 5.9% 10%',
     '--muted': '240 4.8% 95.9%',
@@ -31,7 +32,7 @@ const light: ThemeDefinition = {
     '--accent-foreground': '240 5.9% 10%',
     '--destructive': '0 72% 51%',
     '--destructive-foreground': '0 0% 100%',
-    '--destructive-strong': '0 74% 46%',   // 白底 5.6:1
+    '--destructive-strong': '0 74% 42%',
     '--border': '240 5.9% 90%',
     '--input': '240 5.9% 90%',
     '--ring': '240 5.9% 10%',
@@ -54,15 +55,15 @@ const light: ThemeDefinition = {
     '--input-border': '240 5.9% 90%',
     '--input-focus-border': '240 5.9% 10%',
     '--input-focus-ring': '240 5.9% 10%',
-    '--input-placeholder': '240 4% 65%',
+    '--input-placeholder': '240 4% 45%',
 
     // 狀態色（-strong 為白底上達標的文字色，見 types.ts 的說明）
     '--success': '142 76% 36%',
     '--success-foreground': '0 0% 100%',
-    '--success-strong': '142 72% 29%',     // 白底 5.1:1
+    '--success-strong': '142 72% 27%',
     '--warning': '38 92% 50%',
     '--warning-foreground': '0 0% 100%',
-    '--warning-strong': '32 95% 34%',      // 白底 5.0:1
+    '--warning-strong': '32 95% 32%',
     '--info': '199 89% 48%',
     '--info-foreground': '0 0% 100%',
     '--info-strong': '199 89% 33%',        // 白底 5.4:1

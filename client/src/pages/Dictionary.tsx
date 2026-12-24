@@ -243,7 +243,7 @@ function HotwordDeliveryNotice({ hotwordCount }: { hotwordCount: number }) {
     ? 'text-muted-foreground'
     : state.ui === 'undecided'
       ? 'text-muted-foreground'
-      : 'text-amber-500'
+      : 'text-warning-strong'
 
   return (
     <div className={cn('mb-4 -mt-1 space-y-1 text-xs leading-relaxed', tone)}>
@@ -274,7 +274,7 @@ function HotwordDeliveryNotice({ hotwordCount }: { hotwordCount: number }) {
           clientCap 已經是**當前路徑**上那份（見 expectedClientCap）—— 按 provider 取
           一個數會讓 OpenAI live 關掉字幕時同時顯示"不傳送"和"最多發 100 個"。 */}
       {state.clientCap !== null && hotwordCount > state.clientCap && (
-        <p className="text-amber-500">
+        <p className="text-warning-strong">
           <RichText text={t('dict.delivery.clientCap', { cap: state.clientCap, count: hotwordCount })} />
         </p>
       )}
@@ -654,7 +654,7 @@ export default function Dictionary() {
           <HotwordDeliveryNotice hotwordCount={hotwords.length} />
 
           {hotwords.length > HOTWORD_SOFT_LIMIT && !warnDismissed && (
-            <div className="mb-4 -mt-2 flex items-start gap-2 text-xs text-amber-500">
+            <div className="mb-4 -mt-2 flex items-start gap-2 text-xs text-warning-strong">
               <p>
                 <RichText text={t('dict.countHint', { count: hotwords.length })} />
               </p>
@@ -703,7 +703,7 @@ export default function Dictionary() {
             <div className="space-y-4">
               {/* 自定義分類 */}
               {customThemes.length > 1 && !search && (
-                <p className="text-xs text-muted-foreground/70">
+                <p className="text-xs text-muted-foreground">
                   {t('dict.orderHint')}
                 </p>
               )}
@@ -717,7 +717,7 @@ export default function Dictionary() {
                   <Card
                     key={theme.id}
                     {...(canSort ? themeSortable.rowProps(themeIndex) : {})}
-                    className={cn('group', !active && 'border-dashed opacity-70', canSort && themeSortable.rowClassName(themeIndex))}
+                    className={cn('group', !active && 'border-dashed', canSort && themeSortable.rowClassName(themeIndex))}
                   >
                     <CardContent className="p-4">
                       {/* 開關放右邊（和全軟體一致）；收起時沒有下方內容，不留 mb-3 的空白 */}
@@ -803,7 +803,7 @@ export default function Dictionary() {
                 const resetTip = t(modified ? 'dict.resetTip' : 'dict.resetTipDefault')
 
                 return (
-                  <Card key={key} className={cn(!active && 'border-dashed opacity-70')}>
+                  <Card key={key} className={cn(!active && 'border-dashed')}>
                     <CardContent className="p-4">
                       <div className={cn('flex items-center justify-between gap-3', active && 'mb-3')}>
                         <div className="flex items-center gap-3 min-w-0">

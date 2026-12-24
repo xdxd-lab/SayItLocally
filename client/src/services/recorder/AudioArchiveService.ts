@@ -12,6 +12,9 @@ import { getSetting, updateHistoryRecord } from '../store'
  */
 const AUDIO_ARCHIVE_WAIT_MS = 30_000
 
+/** [自訂] 與 Rust commands/storage.rs 的 history_update 一致：要更新的記錄不存在。 */
+const HISTORY_RECORD_NOT_FOUND = 'HISTORY_RECORD_NOT_FOUND'
+
 /**
  * 一次錄音的音訊存檔。
  *
@@ -38,6 +41,8 @@ interface AudioArchive {
  */
 export class AudioArchiveService {
   private archives = new Map<number, AudioArchive>()
+  /** [自訂] 錄音晚到時，等歷史那邊回報記錄到底有沒有寫成。 */
+  private lateRecords = new Map<string, (written: boolean) => void>()
 
   /**
    * @param onLateAttached 落盤超時、之後又成功補進歷史時呼叫（用來把失敗卡上的
@@ -127,8 +132,17 @@ export class AudioArchiveService {
         recordId: archive.recordId,
         waitedMs: AUDIO_ARCHIVE_WAIT_MS,
       })
+      const recordWritten = new Promise<boolean>((resolve) => { this.lateRecords.set(archive.recordId, resolve) })
       void archive.promise.then(async (latePath) => {
-        if (!latePath || archive.discarded) return
+        if (!latePath) {
+          this.lateRecords.delete(archive.recordId)
+          return
+        }
+        // [自訂] 錄音可能比記錄先寫完，要等結果才知道該補路徑還是刪檔
+        if (!await recordWritten) {
+          this.deleteUnlinked(archive, latePath)
+          return
+        }
         try {
           await updateHistoryRecord(archive.recordId, { audioFilePath: latePath })
           void bridge.emit('history-updated')
@@ -139,6 +153,11 @@ export class AudioArchiveService {
           // updateFailureRecovery 自己校驗 token 與當前狀態，卡片已關時是空操作。
           this.onLateAttached(archive.runId)
         } catch (error) {
+          // [自訂] 記錄在這段期間被刪掉了：錄音跟著刪。其他錯誤代表記錄可能還在，保留檔案。
+          if (String(error).includes(HISTORY_RECORD_NOT_FOUND)) {
+            this.deleteUnlinked(archive, latePath)
+            return
+          }
           addRuntimeEvent('warn', 'recorder', 'Failed to attach late audio archive', {
             recordId: archive.recordId,
             error: String(error),
@@ -152,7 +171,24 @@ export class AudioArchiveService {
     return { recordId: archive.recordId, audioFilePath: savedPath ?? undefined }
   }
 
-  /** 使用者主動取消：把這份存檔標為廢棄，寫盤完成後刪掉檔案。 */
+  /** [自訂] 取走存檔之後，歷史記錄有沒有真的寫進去。只有錄音晚到時用得到，其他時候是空操作。 */
+  reportRecord(recordId: string, written: boolean): void {
+    this.lateRecords.get(recordId)?.(written)
+    this.lateRecords.delete(recordId)
+  }
+
+  /** [自訂] 沒有任何記錄指向這個錄音，留著使用者在歷史裡看不到也刪不掉。 */
+  private deleteUnlinked(archive: AudioArchive, savedPath: string): void {
+    addRuntimeEvent('info', 'recorder', 'Deleting late audio archive because its history record does not exist', {
+      runId: archive.runId,
+      recordId: archive.recordId,
+    })
+    void bridge.deleteAudioFile(savedPath).catch((error) => {
+      addRuntimeEvent('warn', 'recorder', 'Failed to delete unlinked audio archive', { error: String(error) })
+    })
+  }
+
+  /** 使用者主動取消，或這一代不寫歷史：把存檔標為廢棄，寫盤完成後刪掉檔案。 */
   discard(runId: number) {
     const archive = this.archives.get(runId)
     if (!archive || archive.discarded) return

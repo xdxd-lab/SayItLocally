@@ -15,7 +15,7 @@
 > **English:** A personal, local-only fork of [crosswk/SayIt](https://github.com/crosswk/SayIt) for macOS on Apple silicon. Speech recognition runs entirely on your Mac. Cloud recognition, server mode, announcements and in-app updates are disabled. There are no prebuilt binaries, and the app has not yet been verified on a real device.
 
 > [!IMPORTANT]
-> **目前沒有可下載的安裝檔。** 0.1.0 尚未建置，修改也還沒有在實機上執行、斷網測試或抓封包驗證。Rust 測試全數通過，前端測試仍有 17 項既有失敗（見 [清單](handoff/vitest-known-failures-17.txt)）。自動測試不能取代實機驗證。
+> **目前沒有可下載的安裝檔。** 0.1.0 尚未建置，修改也還沒有在實機上執行、斷網測試或抓封包驗證。Rust 與前端測試全數通過。自動測試不能取代實機驗證。
 
 ## 功能
 

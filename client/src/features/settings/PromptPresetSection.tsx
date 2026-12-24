@@ -237,7 +237,7 @@ export default function PromptPresetSection({
               <button
                 disabled={missingName || missingPrompt}
                 onClick={() => onSavePreset(editingPreset)}
-                className="rounded-md bg-primary px-3 py-1 text-xs text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+                className="rounded-md bg-primary px-3 py-1 text-xs text-primary-foreground transition-colors hover:bg-primary/95 disabled:opacity-50"
               >
                 {t('promptPreset.save')}
               </button>
@@ -300,7 +300,7 @@ export default function PromptPresetSection({
                           </span>
                         )}
                         {presetShortcuts[preset.id] && (
-                          <span className="rounded border border-primary/30 bg-primary/5 px-1.5 text-xs text-muted-foreground">
+                          <span className="rounded border border-primary/30 bg-primary/5 px-1.5 text-xs text-foreground">
                             {displayAccelerator(presetShortcuts[preset.id]).join('+')}
                           </span>
                         )}

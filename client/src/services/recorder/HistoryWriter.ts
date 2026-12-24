@@ -4,7 +4,7 @@ import { resolveAsrDisplayModel } from '@/lib/asrModels'
 import { addHistory, deleteHistory, getSetting, type HistoryFailReasonCode, type HistoryRecord } from '../store'
 import type { FinalResult } from '../transcription'
 import type { WorkMode } from '../transcription/types'
-import { t } from '@/i18n'
+import { historyEmptyReason, historyTextStats } from '@/lib/historyText'
 import type { AudioArchiveService } from './AudioArchiveService'
 import type { FailureRecovery } from './OverlayService'
 
@@ -108,9 +108,14 @@ export class HistoryWriter {
   }): Promise<FailureRecovery> {
     const { runId } = params
     let artifact: { recordId: string; audioFilePath?: string; pendingLate?: boolean } | null = null
+    let written = false
     try {
       const historyEnabled = await getSetting('historyEnabled', false)
-      if (!historyEnabled) return 'none'
+      if (!historyEnabled) {
+        // [自訂] 錄音開始存檔後才關閉歷史：不寫記錄，錄音也不留
+        this.audioArchive.discard(runId)
+        return 'none'
+      }
       artifact = await this.audioArchive.take(runId)
       if (!artifact) return 'none'
       if (this.isRunCanceled(runId)) {
@@ -142,6 +147,7 @@ export class HistoryWriter {
         await this.discard(artifact)
         return 'none'
       }
+      written = true
       void bridge.emit('history-updated')
       addRuntimeEvent('info', 'recorder', 'Saved recording to history without text', {
         runId,
@@ -165,6 +171,8 @@ export class HistoryWriter {
         failReasonCode: params.failReasonCode,
       })
       return 'none'
+    } finally {
+      if (artifact) this.audioArchive.reportRecord(artifact.recordId, written)
     }
   }
 
@@ -205,10 +213,11 @@ export class HistoryWriter {
     const { runId, result } = params
     // [自訂] S68：貼回原選取文字只用於插入，歷史與備份只保存口述內容。
     const historyText = params.selectionNotApplied ? result.asrText : params.textToPaste
-    const hasText = Boolean(historyText?.trim())
+    const stats = historyTextStats(historyText)
     const audioDur = params.audioDurationSec
     const wallSec = params.wallTimeSec
     let historyArtifact: HistoryArtifact | null = null
+    let written = false
     try {
       const historyEnabled = await getSetting('historyEnabled', false)
       if (!params.isRunCurrent()) return { aborted: true }
@@ -240,20 +249,10 @@ export class HistoryWriter {
           durationSec: wallSec,
           audioDurationSec: audioDur > 0 ? audioDur : undefined,
           asrDurationSec: result.durationSec > 0 ? result.durationSec : undefined,
-          charCount: hasText ? historyText.length : 0,
-          isEmpty: !hasText,
+          ...stats,
           // 區分「ASR 本來就沒出字」和「ASR 出了字但後處理把它清空了」——
           // 後者是我們自己的問題（替換規則/格式化），別讓使用者以為是沒識別到
-          failReason: hasText
-            ? undefined
-            : result.asrText?.trim()
-              ? t('recorder.emptyAfterProcessing')
-              : t('recorder.noTranscript'),
-          failReasonCode: hasText
-            ? undefined
-            : result.asrText?.trim()
-              ? 'empty_after_processing'
-              : 'no_transcript',
+          ...historyEmptyReason(historyText, result.asrText),
           audioFilePath: historyArtifact.audioFilePath,
           ...params.metadata(),
           ...providerMeta,
@@ -262,11 +261,17 @@ export class HistoryWriter {
           await this.discard(historyArtifact)
           return { aborted: true }
         }
+        written = true
         void bridge.emit('history-updated')
+      } else {
+        // [自訂] 錄音開始存檔後才關閉歷史：不寫記錄，錄音也不留
+        this.audioArchive.discard(runId)
       }
     } catch (error) {
       if (historyArtifact) await this.discard(historyArtifact)
       addRuntimeEvent('warn', 'recorder', 'Failed to write history entry', { error: String(error), runId })
+    } finally {
+      if (historyArtifact) this.audioArchive.reportRecord(historyArtifact.recordId, written)
     }
     return { aborted: false, artifact: historyArtifact }
   }

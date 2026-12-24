@@ -6,7 +6,8 @@ import { applyTheme, getCurrentThemeId } from '@/themes'
 import { getSetting, setSetting } from '@/services/store'
 
 const THEME_SETTING_KEY = 'theme'
-const DEFAULT_THEME = 'teal-dark'
+/** [自訂] 必須是 themes/index.ts 已登錄的主題。上游寫的 teal-dark 沒有登錄，實際一直退回 light。 */
+export const DEFAULT_THEME = 'light'
 
 /** 初始化主題：從 settings 讀取並應用 */
 export async function initTheme(): Promise<string> {

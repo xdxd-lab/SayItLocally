@@ -988,11 +988,8 @@ export default function AIProviderSection() {
             <div
               role="radiogroup"
               aria-labelledby="ai-service-heading"
-              // 未生效時整組調淡；滑鼠移上去或鍵盤聚焦時恢復，表示仍然可以編輯和測試
-              className={cn(
-                'grid gap-2.5 sm:grid-cols-3',
-                servicesInactiveReason && 'opacity-60 transition-opacity focus-within:opacity-100 hover:opacity-100',
-              )}
+              // [自訂] 未生效時不再整組調淡，文字會看不清；原因由上方的說明交代
+              className="grid gap-2.5 sm:grid-cols-3"
             >
               {profiles.map(renderCard)}
             </div>

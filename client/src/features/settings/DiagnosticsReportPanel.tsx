@@ -256,7 +256,7 @@ export default function DiagnosticsReportPanel({ embedded = false }: Diagnostics
           <div className="space-y-5">
             <div>
               <label className="mb-2 block text-sm font-medium">
-                {t('diagnosticsReport.issueType')}<span className="ml-0.5 text-red-500">*</span>
+                {t('diagnosticsReport.issueType')}<span className="ml-0.5 text-destructive-strong">*</span>
               </label>
               {/* 用 aria-pressed 的切換按鈕組，而不是 role="radiogroup" —— 後者的互動
                   契約是「Tab 進入組、方向鍵切換」，這裡沒實現方向鍵，宣告了反而會讓
@@ -434,8 +434,8 @@ export default function DiagnosticsReportPanel({ embedded = false }: Diagnostics
               <div className="flex items-start gap-2 rounded-md bg-success/10 p-3 text-sm">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
                 <div>
-                  <div className="font-medium text-success">{t('diagnosticsReport.sent')}</div>
-                  <div className="mt-1 text-xs text-success/80">{t('diagnosticsReport.ticket', { id: ticketId })}</div>
+                  <div className="font-medium text-success-strong">{t('diagnosticsReport.sent')}</div>
+                  <div className="mt-1 text-xs text-success-strong">{t('diagnosticsReport.ticket', { id: ticketId })}</div>
                 </div>
               </div>
             )}
@@ -444,8 +444,8 @@ export default function DiagnosticsReportPanel({ embedded = false }: Diagnostics
               <div className="flex items-start gap-2 rounded-md bg-success/10 p-3 text-sm">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
                 <div>
-                  <div className="font-medium text-success">{t('diagnosticsReport.saved')}</div>
-                  <div className="mt-1 text-xs text-success/80">{t('diagnosticsReport.sendToSupport')}</div>
+                  <div className="font-medium text-success-strong">{t('diagnosticsReport.saved')}</div>
+                  <div className="mt-1 text-xs text-success-strong">{t('diagnosticsReport.sendToSupport')}</div>
                 </div>
               </div>
             )}

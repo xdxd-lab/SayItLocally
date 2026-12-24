@@ -134,8 +134,8 @@ export function localModelDisplayLanguages(model: LocalModelDisplaySource): stri
 
 /** 新記錄按穩定 code 翻譯；老記錄沒有 code 時保留當時寫入的原文。 */
 export function historyFailureReasonDisplay(record: {
-  failReasonCode?: HistoryFailReasonCode
-  failReason?: string
+  failReasonCode?: HistoryFailReasonCode | null
+  failReason?: string | null
 }): string {
   const key = record.failReasonCode ? HISTORY_FAILURE_KEYS[record.failReasonCode] : undefined
   return key ? t(key) : record.failReason || ''

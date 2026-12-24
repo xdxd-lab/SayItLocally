@@ -12,7 +12,8 @@ import { getModeStatus, refreshModeStatus, subscribeModeStatus } from '@/stores/
 // 左下角的引擎指示裡，伺服器模式用的是訊號圖示而不是 Server——那裡報的是"此刻通不通"，
 // 有一條真在跑的連線可報；這張卡不做這種斷言（連線狀態由卡組右上角那枚徽標負責）。
 // 兩處對本地 / 雲 API 用同一個圖示，對伺服器模式刻意不同，因為它們說的不是同一件事。
-import { Cpu, Cloud, Server, CheckCircle2, type LucideIcon } from 'lucide-react'
+// [自訂] 雲 API 與伺服器模式已停用，Cloud 與 Server 圖示不再匯入。
+import { Cpu, CheckCircle2, type LucideIcon } from 'lucide-react'
 import type { WorkMode } from '@/services/transcription'
 import type { TranslationKey } from '@/i18n'
 import { useT } from '@/i18n/useT'
@@ -92,7 +93,7 @@ export default function WorkModeSection({ value, onChange }: Props) {
               <button
                 type="button"
                 onClick={scrollToConfig}
-                className={`${badgeClass} transition-colors hover:bg-warning/20`}
+                className={`${badgeClass} underline-offset-2 hover:underline`}
               >
                 {badgeBody}
               </button>

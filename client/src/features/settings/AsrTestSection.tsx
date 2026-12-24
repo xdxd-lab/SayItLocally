@@ -251,7 +251,7 @@ export default function AsrTestSection({ workMode }: { workMode: WorkMode }) {
         {result && (
           <div className="mt-4 rounded-lg border border-border bg-muted/30 p-3">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-              <span className="rounded bg-primary/10 px-2 py-0.5 text-primary">
+              <span className="rounded bg-primary/10 px-2 py-0.5 text-primary-strong">
                 {t(result.mode === 'local' ? 'asrTest.modeLocal' : result.mode === 'cloud_api' ? 'asrTest.modeCloudApi' : 'asrTest.modeServer')}
               </span>
               <span className="rounded bg-muted px-2 py-0.5">{result.mode === 'server' ? t('asrTest.serverModel') : result.model}</span>

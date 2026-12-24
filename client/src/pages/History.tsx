@@ -23,6 +23,7 @@ import { useSlidingIndicator } from '@/components/ui/useSlidingIndicator'
 import HistoryRecordList from '@/components/history/HistoryRecordList'
 import HistoryOffNotice from '@/components/HistoryOffNotice'
 import { Feedback } from '@/components/ui/feedback'
+import { reprocessedHistoryPatch } from '@/lib/historyText'
 import { recordingToDelete } from '@/lib/recordingToDelete'
 import { historyListState, type HistoryListState } from '@/lib/localGuidance'
 import { describeExportError, exportHistory } from '@/services/exports'
@@ -34,6 +35,7 @@ import {
   getSetting,
   type HistoryRecord,
 } from '@/services/store'
+import { forgetDeletedHistoryEdit, onHistoryEditSaved, reprocessHistory } from '@/stores/historyEdits'
 import type { TranslationKey } from '@/i18n'
 import { useT } from '@/i18n/useT'
 import { applyTextTransforms, restoreHotwordSpacing } from '@/services/textPostProcess'
@@ -515,6 +517,7 @@ export default function History() {
       const audioFilePath = recordingToDelete(asked, records)
       if (audioFilePath) await bridge.deleteAudioFile(audioFilePath)
       await deleteHistory(id)
+      forgetDeletedHistoryEdit(id)
       deletedIdRef.current = id
       void loadRecords(debouncedKeyword, visibleCount, favoriteOnly)
     } catch {
@@ -533,24 +536,17 @@ export default function History() {
     setRecords((prev) => prev.map((r) => (r.id === id ? { ...r, favorite: nextFavorite } : r)))
   }
 
-  const handleEdit = async (id: string, nextText: string) => {
-    const editedAt = Date.now()
-    const patch = {
-      llmText: nextText,
-      charCount: nextText.length,
-      isEmpty: !nextText.trim(),
-      manualEditedAt: editedAt,
-    }
-    await updateHistoryRecord(id, patch)
-    // 區域性更新，避免整頁重新整理丟失展開態/滾動位置
+  // [自訂] 修改與重新辨識的結果確實存好才更新列表，包括離開本頁期間才存好的。
+  // 區域性更新，避免整頁重新整理丟失展開態/滾動位置
+  useEffect(() => onHistoryEditSaved((id, patch) => {
     setRecords((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)))
-  }
+  }), [])
 
   /**
    * 記下「這條的 ASR 糾錯已提交 / 已撤回」。
    *
    * 只寫 asrCorrection* 三個欄位，**不動 llmText / charCount / manualEditedAt** ——
-   * 糾正的是識別原文，正文和統計不該被它帶著改（handleEdit 改的才是正文）。
+   * 糾正的是識別原文，正文和統計不該被它帶著改（saveHistoryEdit 改的才是正文）。
    */
   const handleSaveAsrCorrection = async (id: string, patch: Partial<HistoryRecord>) => {
     await updateHistoryRecord(id, patch)
@@ -573,10 +569,16 @@ export default function History() {
     }
   }
 
+  // [自訂] 寫入交給 stores/historyEdits，才能和手動修改排好先後。存好後由上面的監聽更新那一筆，
+  // 不重載列表：這裡的搜尋條件是開始時的，途中可能已經換過
   const handleReprocess = async (record: HistoryRecord) => {
-    if (!record.audioFilePath) return
+    const { audioFilePath } = record
+    if (!audioFilePath) return
+    await reprocessHistory(record, () => recognizeAgain(record.id, audioFilePath))
+  }
 
-    const bytes = await bridge.readAudioFileBytes(record.audioFilePath)
+  const recognizeAgain = async (recordId: string, audioFilePath: string): Promise<Partial<HistoryRecord>> => {
+    const bytes = await bridge.readAudioFileBytes(audioFilePath)
     // 錄音已被保留期清掉或被手動刪了。原來這裡靜默 return，按鈕轉一下就沒下文。
     if (!bytes) throw new Error(t('record.audioMissing'))
 
@@ -635,7 +637,7 @@ export default function History() {
     }
 
     // 一次重跑只建一份 AI 上下文，三條路徑共用：策略同一個函式算，結果同一條 ai.outcome。
-    const ai = await buildReprocessAiContext(record.id)
+    const ai = await buildReprocessAiContext(recordId)
 
     let result: ReprocessResult
     if (workMode === 'cloud_api') {
@@ -655,13 +657,11 @@ export default function History() {
 
     const meta = await buildReprocessMetadata(workMode, result)
 
-    await updateHistoryRecord(record.id, {
+    return reprocessedHistoryPatch({
       asrText: result.asrText,
       llmText: replacedLlm,
       asrMs: result.asrMs,
       llmMs: result.llmMs,
-      charCount: (result.llmText || result.asrText).length,
-      isEmpty: !(result.llmText || result.asrText).trim(),
       workMode,
       aiSource: meta.aiSource,
       aiStatus: meta.aiStatus,
@@ -669,8 +669,6 @@ export default function History() {
       aiModel: meta.aiModel,
       asrProvider: meta.asrProvider,
     })
-
-    void loadRecords(debouncedKeyword, visibleCount, favoriteOnly)
   }
 
   const listState = historyListState({ loading, failed: loadFailed, keyword, favoriteOnly, historyEnabled })
@@ -731,7 +729,7 @@ export default function History() {
       </div>
 
       {exportResult && !exportResult.canceled && exportResult.filePath && (
-        <div className="mb-3 flex items-center gap-2 text-xs text-success">
+        <div className="mb-3 flex items-center gap-2 text-xs text-success-strong">
           <Check className="h-3.5 w-3.5 shrink-0" />
           <span className="min-w-0 truncate">{t('history.savedTo', { path: exportResult.filePath })}</span>
           <button
@@ -766,7 +764,7 @@ export default function History() {
         onDelete={(id) => setPendingDelete(records.find((r) => r.id === id) ?? null)}
         onToggleFavorite={handleToggleFavorite}
         onReprocess={handleReprocess}
-        onEdit={handleEdit}
+        editable
         onSaveAsrCorrection={handleSaveAsrCorrection}
         highlight={debouncedKeyword}
         emptyText={t(EMPTY_TEXT_KEYS[listState] ?? 'history.empty')}

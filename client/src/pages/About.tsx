@@ -1,13 +1,14 @@
-import { useEffect, useState } from 'react'
 import { Card, CardContent } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
-import { Github, Loader2, CheckCircle } from 'lucide-react'
+import { Github } from 'lucide-react'
 import { open as shellOpen } from '@tauri-apps/plugin-shell'
 // [自訂] 更新功能已註解停用（日後移除）：
+// import { useEffect, useState } from 'react'
+// import { Button } from '@/components/ui/button'
+// import { Loader2, CheckCircle } from 'lucide-react'
+// import { getLocale } from '@/i18n'
 // import { getAutoUpdateState, onAutoUpdateChange, checkForUpdateNow, installPendingUpdate, type AutoUpdateState } from '@/features/update/autoUpdate'
 import { RELEASE_HIGHLIGHTS } from '@/features/update/releaseHighlights'
 import appIcon from '@/assets/icon-128.png'
-import { getLocale, t } from '@/i18n'
 import { useT } from '@/i18n/useT'
 import BrandBanner from '@/components/BrandBanner'
 
@@ -17,11 +18,12 @@ const currentVersion = __APP_VERSION__
 const REPO_URL = 'https://github.com/xdxd-lab/SayItLocally'
 const UPSTREAM_REPO_URL = 'https://github.com/crosswk/SayIt'
 
-function formatTimestamp(value: number | null | undefined) {
-  if (!value) return t('about.neverChecked')
-  // 時間格式跟介面語言：中文介面用 zh-TW 的寫法，英文介面用 en 的。
-  return new Date(value).toLocaleString(getLocale(), { hour12: false })
-}
+// [自訂] 只有停用的更新區塊用到：
+// function formatTimestamp(value: number | null | undefined) {
+//   if (!value) return t('about.neverChecked')
+//   // 時間格式跟介面語言：中文介面用 zh-TW 的寫法，英文介面用 en 的。
+//   return new Date(value).toLocaleString(getLocale(), { hour12: false })
+// }
 
 export default function About() {
   const t = useT()
@@ -73,7 +75,7 @@ export default function About() {
                 SayItLocally
               </h2>
               <p className="text-sm text-muted-foreground">{t('about.tagline')}</p>
-              <p className="mt-0.5 text-xs text-muted-foreground/60">by Liu Qianglong & Claude</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">by Liu Qianglong & Claude</p>
               <div className="mt-1.5 flex items-center gap-2">
                 <span className="flex h-6 items-center rounded-full bg-muted/50 px-2.5 text-xs text-muted-foreground">
                   v{currentVersion}

@@ -125,7 +125,7 @@ export default function ContextAwareSection() {
               <button
                 type="button"
                 onClick={openPrompt}
-                className="mt-2 inline-flex items-center gap-1.5 py-1 text-xs font-medium text-primary transition-colors hover:text-primary/75 hover:underline hover:underline-offset-4"
+                className="mt-2 inline-flex items-center gap-1.5 py-1 text-xs font-medium text-primary hover:underline hover:underline-offset-4"
               >
                 <Pencil className="h-3.5 w-3.5" aria-hidden />
                 {t('settings.contextAware.editPrompt')}
@@ -190,7 +190,7 @@ export default function ContextAwareSection() {
                 type="button"
                 onClick={() => void savePrompt()}
                 disabled={promptSaving || !promptDraft.trim()}
-                className="rounded-md bg-primary px-3 py-1 text-xs text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+                className="rounded-md bg-primary px-3 py-1 text-xs text-primary-foreground transition-colors hover:bg-primary/95 disabled:opacity-50"
               >
                 {promptSaving ? t('settings.contextAware.savingPrompt') : t('common.save')}
               </button>
