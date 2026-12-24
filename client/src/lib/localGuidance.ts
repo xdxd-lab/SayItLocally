@@ -5,10 +5,12 @@ import type { TranslationKey } from '@/i18n'
 /** 進入設定頁時要捲到的區塊，由 navigate('/settings', { state }) 帶入。 */
 export const HISTORY_SETTINGS_ID = 'settings-history'
 export const HISTORY_SETTINGS_STATE = { section: HISTORY_SETTINGS_ID } as const
+export const RECORDING_SETTINGS_ID = 'settings-recordings'
+export const RECORDING_SETTINGS_STATE = { section: RECORDING_SETTINGS_ID } as const
 
 export function settingsSectionFromState(state: unknown): string | null {
   const section = (state as { section?: unknown } | null)?.section
-  return section === HISTORY_SETTINGS_ID ? section : null
+  return section === HISTORY_SETTINGS_ID || section === RECORDING_SETTINGS_ID ? section : null
 }
 
 /** 首頁提示用哪個快速鍵。免持鍵可以在設定頁清空，那時改教按住說話。 */

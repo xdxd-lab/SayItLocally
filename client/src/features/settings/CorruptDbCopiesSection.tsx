@@ -62,6 +62,7 @@ export default function CorruptDbCopiesSection() {
       } else {
         await bridge.resumeRecordingCleanup()
         setProtectedRecordings(false)
+        void bridge.emit('history-updated') // [自訂] SC-93：已存錄音那一區要重讀，才會出現刪除按鈕
       }
     } catch {
       if (selected) {

@@ -155,3 +155,39 @@ it('準時存好的錄音直接寫進記錄，不走補路徑', async () => {
   expect(mocks.update).not.toHaveBeenCalled()
   expect(mocks.deleteAudio).not.toHaveBeenCalled()
 })
+
+describe('辨識期間刪除了所有錄音', () => {
+  it('記錄照寫，但不再說錄音在歷史裡', async () => {
+    mocks.save.mockResolvedValue(PATH)
+    mocks.add.mockResolvedValue(false)
+    audio.begin(1, [new ArrayBuffer(2)])
+    const result = await writeFinal()
+    expect(result).toMatchObject({ aborted: false })
+    expect('artifact' in result && result.artifact?.audioFilePath).toBeUndefined()
+
+    audio.begin(2, [new ArrayBuffer(2)])
+    expect(await writer.writeFailedRun({ runId: 2, audioDurationSec: 1, wallTimeSec: 1, historyMeta: {} })).toBe('none')
+    expect(mocks.remove).not.toHaveBeenCalled()
+  })
+
+  it('錄音還在時，失敗的那次仍說可到歷史找', async () => {
+    mocks.save.mockResolvedValue(PATH)
+    mocks.add.mockResolvedValue(true)
+    audio.begin(1, [new ArrayBuffer(2)])
+    expect(await writer.writeFailedRun({ runId: 1, audioDurationSec: 1, wallTimeSec: 1, historyMeta: {} })).toBe('history')
+  })
+
+  it('晚到的錄音已被刪除時，不說補進歷史，也不刪記錄', async () => {
+    mocks.update.mockRejectedValue('RECORDING_NOT_FOUND')
+    audio.begin(1, [new ArrayBuffer(2)])
+    const writing = writeFinal()
+    await vi.advanceTimersByTimeAsync(30_000)
+    await writing
+    finishSaving()
+    await settle()
+    expect(mocks.update).toHaveBeenCalledOnce()
+    expect(onAttached).not.toHaveBeenCalled()
+    expect(mocks.remove).not.toHaveBeenCalled()
+    expect(mocks.deleteAudio).not.toHaveBeenCalled()
+  })
+})

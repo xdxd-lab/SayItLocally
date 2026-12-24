@@ -5,6 +5,8 @@ import {
   HISTORY_SETTINGS_STATE,
   historyListState,
   homeShortcutHint,
+  RECORDING_SETTINGS_ID,
+  RECORDING_SETTINGS_STATE,
   settingsSectionFromState,
   statsVisibility,
 } from '../localGuidance'
@@ -67,6 +69,7 @@ describe('guideModelState', () => {
 describe('settingsSectionFromState', () => {
   it('只接受已知的區塊', () => {
     expect(settingsSectionFromState(HISTORY_SETTINGS_STATE)).toBe(HISTORY_SETTINGS_ID)
+    expect(settingsSectionFromState(RECORDING_SETTINGS_STATE)).toBe(RECORDING_SETTINGS_ID)
     expect(settingsSectionFromState({ section: 'other' })).toBeNull()
     expect(settingsSectionFromState(null)).toBeNull()
     expect(settingsSectionFromState(undefined)).toBeNull()

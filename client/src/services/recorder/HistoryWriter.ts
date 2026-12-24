@@ -123,7 +123,7 @@ export class HistoryWriter {
         return 'none'
       }
       this.pending = { runId, ...artifact }
-      await addHistory({
+      const recordingKept = await addHistory({
         ...params.historyMeta,
         id: artifact.recordId,
         timestamp: Date.now(),
@@ -142,6 +142,8 @@ export class HistoryWriter {
         aiStatus: params.aiStatus,
         audioFilePath: artifact.audioFilePath,
       })
+      // [自訂] SC-93：辨識期間刪除了所有錄音，不能再說這段錄音在歷史裡
+      if (recordingKept === false) artifact = { ...artifact, audioFilePath: undefined }
       // 寫入後再驗一次：取消可能發生在 addHistory 期間。
       if (this.isRunCanceled(runId)) {
         await this.discard(artifact)
@@ -239,7 +241,7 @@ export class HistoryWriter {
         }
 
         this.pending = historyArtifact
-        await addHistory({
+        const recordingKept = await addHistory({
           id: recordId,
           timestamp: Date.now(),
           asrText: result.asrText,
@@ -257,6 +259,7 @@ export class HistoryWriter {
           ...params.metadata(),
           ...providerMeta,
         })
+        if (recordingKept === false) historyArtifact = { runId, recordId } // [自訂] SC-93：同上
         if (this.isRunCanceled(runId)) {
           await this.discard(historyArtifact)
           return { aborted: true }

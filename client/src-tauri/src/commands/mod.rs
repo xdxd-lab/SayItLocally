@@ -8,6 +8,7 @@ pub mod diagnostics;
 pub mod export;
 pub mod paste;
 pub mod permissions;
+pub mod recordings; // [自訂] SC-93
 pub mod shortcuts;
 pub mod storage;
 pub mod system;

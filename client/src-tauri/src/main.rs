@@ -911,6 +911,9 @@ fn main() {
             commands::audio::protect_playing_recording, // [自訂] S71
             commands::audio::renew_playing_recording,
             commands::audio::release_playing_recording,
+            commands::recordings::recording_retention, // [自訂] SC-93
+            commands::recordings::recordings_stored,
+            commands::recordings::recordings_delete,
             // Audio output mute (錄音期間靜音系統輸出，防回採)
             commands::audio_mute::mute_system_output,
             commands::audio_mute::restore_system_output,
