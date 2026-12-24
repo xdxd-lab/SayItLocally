@@ -1586,14 +1586,40 @@ describe('[自訂] 開始錄音時模型還在載入', () => {
     expect(recognized()).toHaveLength(1)
   })
 
-  it('「等待中」切換 AI 整理：不顯示提示，Esc 仍可取消', async () => {
+  it.each(['AI 整理', '潤飾模式'])('「等待中」切換%s：不顯示提示，Esc 仍可取消', async (kind) => {
     await ready()
     await pressWhileLoading()
-    orch.showAiEnabledToast(true)
+    if (kind === 'AI 整理') orch.showAiEnabledToast(true)
+    else {
+      orch.setPromptPresetsCache([{ id: 'other', name: 'Other', prompt: '' } as never])
+      await orch['handlePresetSwitch']('other')
+      expect(orch['settings'].activePresetId).toBe('other')
+    }
     expect(lastPresented()).toBe('waiting')
     pressEsc()
     await loaded()
     nothingKept()
+  })
+
+  it('放開後還在載入時又按下：忽略，不影響前一次的結果', async () => {
+    await ready()
+    await pressWhileLoading()
+    feedAudio(1, 1000)
+    await release()
+    emit('ptt-down')
+    await flush()
+    expect(startCapture).toHaveBeenCalledTimes(1)
+    await release()
+    await loaded()
+    await flush(60)
+    expect(recognized().map(segments)).toEqual([[[1000, 1]]])
+    // 下一次照常，上一次的「已放開」不會留下來
+    await pressWhileLoading()
+    feedAudio(1, 2000)
+    await loaded()
+    feedAudio(1, 3000)
+    await release()
+    expect(recognized().map(segments)).toEqual([[[1000, 1]], [[2000, 1], [3000, 1]]])
   })
 
   describe('時長', () => {

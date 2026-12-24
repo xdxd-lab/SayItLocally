@@ -36,7 +36,7 @@
 - 2026-12-25 新增本機即時字幕（預設關閉）並關閉 Ollama 的思考，見 [SC-91](../security/scan-log.md#sc-91-ollama-請求關閉思考) 與 [SC-92](../security/scan-log.md#sc-92-本機即時字幕)。字幕的真實模型測試 `captions_with_a_real_model` 預設忽略，執行方式寫在測試的註解。
 - 2026-12-25 新增錄音保存提示與一次刪除所有錄音，見 [SC-93](../security/scan-log.md#sc-93-錄音保存提示與刪除所有錄音)。
 - 2026-12-25 移除沒有入口的匯出指令、更新 `semver`、補送模型載入期間的聲音，並補強圖示對比，見 [SC-94](../security/scan-log.md#sc-94-移除沒有入口的匯出指令) 到 [SC-97](../security/scan-log.md#sc-97-圖示對比)。覆核後修正載入期間放開、取消與時長，見 [SC-98](../security/scan-log.md#sc-98-載入期間放開取消與時長)。
-- 測試基準（本機）：Rust 679 通過、0 失敗、10 忽略，另排除 1 項。Vitest 1200 項全數通過，lint 沒有錯誤或警告。原本的 17 項失敗都是測試過時，已改為驗證本 fork 的行為，見 [SC-90](../security/scan-log.md#sc-90-歷史修改的保留與晚到的錄音)。
+- 測試基準（本機）：Rust 679 通過、0 失敗、10 忽略，另排除 1 項。Vitest 1202 項全數通過，lint 沒有錯誤或警告。原本的 17 項失敗都是測試過時，已改為驗證本 fork 的行為，見 [SC-90](../security/scan-log.md#sc-90-歷史修改的保留與晚到的錄音)。
 
 ## 4. 未完成事項
 
