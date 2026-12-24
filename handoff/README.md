@@ -34,7 +34,7 @@
 - 相依套件警示（L-103）：`react-router` 已更新至 7.18.8，對應 #86、#87、#88；`minimatch` 已更新至 11.0.15，對應 #89，四筆都已由 GitHub 關閉。只剩 #45（`glib`）開啟，受上游約束，僅影響 Linux。#90（`semver`，僅開發依賴）由 GitHub 自動略過，未更新。見 [SC-79](../security/scan-log.md#sc-79-相依套件安全更新l-103)、[SC-83](../security/scan-log.md#sc-83-react-router-再更新l-103) 與 [SC-84](../security/scan-log.md#sc-84-minimatch-再更新l-103)。
 - 雲端 [run 51468957887](https://github.com/xdxd-lab/SayItLocally/actions/runs/51468957887) 在 `602724e`（內容與合併後的 `1d1e280` 相同）以 Apple 晶片（macos-15，arm64）runner 通過：安裝相依套件、建置前端、簡體掃描與內附音檔辨識都成功；Rust 641 通過、0 失敗、9 忽略，Vitest 848 通過、17 項失敗（當時的既有失敗，之後已修正）。辨識使用 CPU。沒有打包 `.app`。
 - 2026-12-25 新增本機即時字幕（預設關閉）並關閉 Ollama 的思考，見 [SC-91](../security/scan-log.md#sc-91-ollama-請求關閉思考) 與 [SC-92](../security/scan-log.md#sc-92-本機即時字幕)。字幕的真實模型測試 `captions_with_a_real_model` 預設忽略，執行方式寫在測試的註解。
-- 測試基準（本機）：Rust 663 通過、0 失敗、10 忽略，另排除 1 項。Vitest 1033 項全數通過，lint 沒有錯誤或警告。原本的 17 項失敗都是測試過時，已改為驗證本 fork 的行為，見 [SC-90](../security/scan-log.md#sc-90-歷史修改的保留與晚到的錄音)。
+- 測試基準（本機）：Rust 663 通過、0 失敗、10 忽略，另排除 1 項。Vitest 1035 項全數通過，lint 沒有錯誤或警告。原本的 17 項失敗都是測試過時，已改為驗證本 fork 的行為，見 [SC-90](../security/scan-log.md#sc-90-歷史修改的保留與晚到的錄音)。
 
 ## 4. 未完成事項
 

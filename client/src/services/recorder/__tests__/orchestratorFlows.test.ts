@@ -828,6 +828,18 @@ describe('[自訂] 本機即時字幕', () => {
     expect(orch.getState()).toBe('recording')
   }
 
+  async function recordingWithTimers(localCaptionsEnabled: boolean) {
+    await recording({ localCaptionsEnabled })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] })
+    vi.stubGlobal('window', globalThis)
+    feedAudio(2)
+    emit('ptt-up')
+    await flush()
+    expect(orch.getState()).toBe('processing')
+  }
+
+  afterEach(() => { vi.unstubAllGlobals() })
+
   it.each<[string, Record<string, unknown>]>([
     ['新使用者', {}],
     ['以前開過雲端串流字幕的使用者', { streamingDisplayEnabled: true }],
@@ -907,6 +919,14 @@ describe('[自訂] 本機即時字幕', () => {
     expect(JSON.stringify([
       vi.mocked(bridge.updateOverlay).mock.calls, vi.mocked(bridge.presentOverlay).mock.calls,
     ])).not.toContain(SPOKEN)
+  })
+
+  it.each([[true, 10_200], [false, 0]])('字幕開啟為 %s 時，處理時限多 %d 毫秒，慢的機器仍有完整的辨識時間', async (on, extra) => {
+    await recordingWithTimers(on)
+    await vi.advanceTimersByTimeAsync(LOCAL_TIMEOUT_MS + extra - 200)
+    expect(orch.getState()).toBe('processing')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(orch.getState()).toBe('idle')
   })
 
   it('錄音途中字幕失效：收起氣泡，錄音照常進行', async () => {

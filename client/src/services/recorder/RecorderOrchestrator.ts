@@ -65,6 +65,7 @@ import {
   isModifierPTTSetting as _isModifierPTTSetting,
   computeProcessingTimeoutMs as _computeProcessingTimeoutMs,
 } from './helpers'
+import { captionFinishTimeoutMs } from '../transcription/localCaptions'
 import { t, type TranslationKey } from '@/i18n'
 import { describeProviderError } from '@/lib/errorMessages'
 import { cleanActiveMicLabel, describeMicSource, micSourceChanged } from './micSourceReminder'
@@ -175,6 +176,8 @@ export class RecorderOrchestrator {
    * 再往輸入框裡塞字是最讓人措手不及的行為。
    */
   private lateResultAbandoned = false
+  /** [自訂] 這次錄音開了本機即時字幕。 */
+  private captionsThisRun = false
   /**
    * 正在"超時後等遲到結果"的那一代。
    *
@@ -1775,6 +1778,7 @@ export class RecorderOrchestrator {
 
       // [自訂] 本機即時字幕只在本機模式開；用開始時的設定，錄音中切換不影響這一次
       const localCaptions = this.settings.localCaptions && this.provider.mode === 'local'
+      this.captionsThisRun = localCaptions
 
       // Both WebSocket and mic are ready — send start command
       const started = this.provider.start(localCaptions ? { ...startOpts, localCaptions } : startOpts)
@@ -2020,7 +2024,10 @@ export class RecorderOrchestrator {
       return
     }
 
+    // [自訂] 開了字幕時會先等字幕收尾，等不到才整段辨識。把那段等待加進時限，
+    // 很慢的機器才不會因為開了字幕而逾時
     const processingTimeoutMs = this.computeProcessingTimeoutMs(audioDur)
+      + (this.captionsThisRun ? captionFinishTimeoutMs(audioDur) : 0)
     addRuntimeEvent('info', 'recorder', 'Entered processing', {
       audioSec: audioDur,
       timeoutMs: processingTimeoutMs,
