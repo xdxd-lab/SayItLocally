@@ -164,7 +164,7 @@ vi.mock('@/i18n', () => ({ t: (key: string) => key, getLocale: () => 'zh-TW' }))
 
 import { invoke } from '@tauri-apps/api/core'
 import * as bridge from '../../bridge'
-import { startCapture } from '../../audio'
+import { startCapture, stopCapture } from '../../audio'
 import { addRuntimeEvent } from '../../debugLog'
 import { saveRecordingAudio } from '../../audioFileService'
 import { LocalProvider } from '../../transcription/LocalProvider'
@@ -457,7 +457,8 @@ describe('RecorderOrchestrator 失敗與邊界路徑', () => {
     expect(store.history).toHaveLength(1)
   })
 
-  it('初始化還沒完成就鬆開：建好後立刻停，時長不足按取消處理', async () => {
+  it('初始化還沒完成就鬆開（伺服器模式）：建好後立刻停，時長不足按取消處理', async () => {
+    provider.mode = 'server'
     await startedOrchestrator()
     emit('ptt-down')
     emit('ptt-up')
@@ -467,6 +468,70 @@ describe('RecorderOrchestrator 失敗與邊界路徑', () => {
     expect(provider.cancel).toHaveBeenCalled()
     expect(store.history).toHaveLength(0)
     expect(orch.getState()).toBe('idle')
+  })
+
+  it('[自訂] 開麥之前就鬆開（本機模式）：麥克風完全不開，也不開始辨識', async () => {
+    await startedOrchestrator()
+    // 先錄過一次：不能拿上一次的長度判斷這一次
+    await recordAndRelease()
+    provider.callbacks!.onFinal(finalResult('上一次'))
+    await flush(60)
+    vi.mocked(startCapture).mockClear()
+    vi.mocked(bridge.hideOverlay).mockClear()
+    provider.start.mockClear()
+    emit('ptt-down')
+    emit('ptt-up')
+    expect(orch.getState()).toBe('idle')
+    expect(bridge.hideOverlay).toHaveBeenCalled()
+    await flush(60)
+
+    expect(startCapture).not.toHaveBeenCalled()
+    expect(provider.start).not.toHaveBeenCalled()
+    expect(store.history).toHaveLength(1)
+    await recordAndRelease()
+    expect(provider.stop).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([false, true])('[自訂] 啟動失敗（麥克風還在開 %s）：麥克風最後一定關掉', async (opening) => {
+    await startedOrchestrator()
+    vi.mocked(startCapture).mockClear()
+    const open = vi.mocked(startCapture).getMockImplementation()!
+    let fail!: (error: Error) => void
+    let opened = () => {}
+    provider.connect.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject }))
+    if (opening) {
+      vi.mocked(startCapture).mockImplementationOnce(async (...args) => {
+        await new Promise<void>((resolve) => { opened = resolve })
+        return open(...args)
+      })
+    }
+    emit('ptt-down')
+    await flush()
+    expect(startCapture).toHaveBeenCalledTimes(1)
+    fail(new Error('connect failed'))
+    await flush()
+    expect(lastPresented()).toBe('error')
+    opened()
+    await flush()
+    expect(h.state.data).toBeNull()
+    expect(orch.getState()).toBe('idle')
+  })
+
+  it('[自訂] 按 Esc 後再按一次，前一次的連線才失敗：不影響這一次的麥克風', async () => {
+    await startedOrchestrator()
+    let failFirst!: (error: Error) => void
+    provider.connect.mockImplementationOnce(() => new Promise((_resolve, reject) => { failFirst = reject }))
+    emit('ptt-down')
+    await flush()
+    emit('escape', { mode: 'cancel_recording', token: 1 })
+    emit('ptt-up')
+    emit('ptt-down')
+    await flush()
+    expect(orch.getState()).toBe('recording')
+    failFirst(new Error('late'))
+    await flush()
+    expect(h.state.data).not.toBeNull()
+    expect(orch.getState()).toBe('recording')
   })
 
   it('provider 沒就緒：不進錄音，提示錯誤並重新建連', async () => {
@@ -964,6 +1029,9 @@ describe('[自訂] 開始錄音時模型還在載入', () => {
   beforeEach(async () => {
     loading = Promise.resolve()
     vi.mocked(bridge.localTranscribeRaw).mockClear()
+    vi.mocked(startCapture).mockClear()
+    vi.mocked(stopCapture).mockClear()
+    vi.mocked(bridge.setEscapeActionMode).mockClear()
     vi.mocked(invoke).mockClear()
     vi.mocked(invoke).mockImplementation(async (command: string) => {
       if (command === 'list_downloaded_models') return [{ id: MODEL, complete: true }]
@@ -988,11 +1056,12 @@ describe('[自訂] 開始錄音時模型還在載入', () => {
   }
 
   /** 按下快捷鍵，停在載入模型。麥克風已經開了。 */
-  async function pressWhileLoading() {
+  async function pressWhileLoading(key = 'ptt-down') {
     loading = new Promise((resolve, reject) => { finishLoading = resolve; failLoading = reject })
-    emit('ptt-down')
+    const before = calls('preload_local_model').length
+    emit(key)
     await flush()
-    expect(calls('preload_local_model')).toHaveLength(1)
+    expect(calls('preload_local_model')).toHaveLength(before + 1)
     expect(lastPresented()).toBe('waiting')
     expect(h.state.data).not.toBeNull()
   }
@@ -1022,6 +1091,47 @@ describe('[自訂] 開始錄音時模型還在載入', () => {
       else out.push([level, 1 / 16000])
     }
     return out.map(([level, seconds]) => [level, Math.round(seconds * 100) / 100])
+  }
+
+  /** 麥克風關掉之後仍送來聲音：直接呼叫關掉前拿到的回呼，不靠假採集擋下。 */
+  const lateAudio = () => {
+    const { data, pcm } = h.state
+    return (seconds: number, amplitude: number) => {
+      const now = { data: h.state.data, pcm: h.state.pcm }
+      Object.assign(h.state, { data, pcm })
+      feedAudio(seconds, amplitude)
+      Object.assign(h.state, now)
+    }
+  }
+  /** 讓下一次開麥停在途中，由測試決定何時開好。 */
+  const holdCapture = () => {
+    const open = vi.mocked(startCapture).getMockImplementation()!
+    let opened!: () => void
+    vi.mocked(startCapture).mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => { opened = resolve })
+      return open(...args)
+    })
+    return async () => { opened(); await flush() }
+  }
+  const escape = () => {
+    const { calls } = vi.mocked(bridge.setEscapeActionMode).mock
+    return calls[calls.length - 1]
+  }
+  /** 與原生端相同：有接管才會送出，帶的是接管時的 token。 */
+  function pressEsc() {
+    const [mode, token] = escape()
+    expect(mode).toBe('cancel_recording')
+    emit('escape', { mode, token })
+  }
+  const nothingKept = () => {
+    expect(recognized()).toHaveLength(0)
+    expect(calls('local_stream_open')).toHaveLength(0)
+    expect(vi.mocked(bridge.pasteText)).not.toHaveBeenCalled()
+    expect(saveRecordingAudio).not.toHaveBeenCalled()
+    expect(store.history).toHaveLength(0)
+    expect(orch.getState()).toBe('idle')
+    expect(h.state.data).toBeNull()
+    expect(escape()[0]).toBe('off')
   }
 
   it('載入時說 3 秒、之後再說 1 秒：4 秒都辨識，與存檔的錄音相同', async () => {
@@ -1144,6 +1254,343 @@ describe('[自訂] 開始錄音時模型還在載入', () => {
     }
     expect(recognized().map(segments)).toEqual([[[1000, 1], [1500, 1]], [[2000, 1], [2500, 1]]])
     expect(archived()).toEqual(recognized())
+  })
+
+  it.each([false, true])('載入中放開後仍有聲音進來（字幕 %s）：辨識、存檔與時長都只到放開為止', async (localCaptionsEnabled) => {
+    await ready({ localCaptionsEnabled })
+    await pressWhileLoading()
+    feedAudio(1.5, 1000)
+    const late = lateAudio()
+    vi.mocked(bridge.presentOverlay).mockClear()
+    emit('ptt-up')
+    // 不等載入完，放開的當下就關
+    expect(stopCapture).toHaveBeenCalledTimes(1)
+    await flush()
+    expect(lastPresented()).toBe('waiting')
+    late(3.5, 2000)
+    await loaded()
+    late(1, 2000)
+    await flush(60)
+
+    const fed = calls('local_stream_feed').map(([, body]) => (body as unknown as { audio: Uint8Array }).audio.slice().buffer)
+    expect(localCaptionsEnabled ? [segments(join(fed))] : recognized().map(segments)).toEqual([[[1000, 1.5]]])
+    expect(archived().map(segments)).toEqual([[[1000, 1.5]]])
+    expect(store.history).toHaveLength(1)
+    expect(store.history[0].durationSec).toBeGreaterThanOrEqual(1.5)
+    expect(store.history[0].durationSec).toBeLessThan(1.8)
+    expect(startCapture).toHaveBeenCalledTimes(1)
+    expect(escape()[0]).toBe('off')
+  })
+
+  it('放開時麥克風還沒開好：開好立刻關，不等模型，也不辨識', async () => {
+    await ready()
+    loading = new Promise((resolve) => { finishLoading = resolve })
+    const opened = holdCapture()
+    emit('ptt-down')
+    await flush()
+    expect(startCapture).toHaveBeenCalledTimes(1)
+    await release()
+    // 開到一半不能關，否則 startCapture 會出錯
+    expect(stopCapture).not.toHaveBeenCalled()
+    await opened()
+    expect(stopCapture).toHaveBeenCalledTimes(1)
+    await loaded()
+    nothingKept()
+    expect(overlayStates()).not.toContain('error')
+  })
+
+  it.each([[false, 2], [true, 1]])('開好才發現是虛擬麥克風，要換一支重開（這時放開 %s）：共開 %s 次', async (releasedNow, times) => {
+    await ready()
+    const invokeNow = vi.mocked(invoke).getMockImplementation()!
+    const endpoint = { enumerator: '', isDefaultCommunications: false }
+    vi.mocked(invoke).mockImplementation(async (command, args) => command === 'list_capture_endpoints'
+      ? [
+        { ...endpoint, name: 'BlackHole 2ch', isVirtual: true, isDefault: true },
+        { ...endpoint, name: 'Real Mic', isVirtual: false, isDefault: false },
+      ]
+      : invokeNow(command, args))
+    const open = vi.mocked(startCapture).getMockImplementation()!
+    vi.mocked(startCapture).mockImplementationOnce(async (...args) => {
+      const result = await open(...args)
+      feedAudio(1, 1000)
+      if (releasedNow) emit('ptt-up')
+      return { ...result, devices: [
+        { deviceId: 'v1', groupId: 'g1', label: 'BlackHole 2ch' },
+        { deviceId: 'r1', groupId: 'g2', label: 'Real Mic' },
+      ] }
+    })
+    loading = new Promise((resolve) => { finishLoading = resolve })
+    emit('ptt-down')
+    await flush()
+    expect(startCapture).toHaveBeenCalledTimes(times)
+    if (releasedNow) expect(h.state.data).toBeNull()
+    await loaded()
+    await release()
+    expect(overlayStates()).not.toContain('error')
+    expect(recognized().map(segments)).toEqual([[[1000, 1]]])
+  })
+
+  it.each([
+    ['預載失敗仍可辨識', false],
+    ['模型不見了，開始不了', true],
+  ])('放開後載入失敗（%s）', async (_name, missing) => {
+    await ready()
+    let listed!: (models: unknown[]) => void
+    if (missing) {
+      const invokeNow = vi.mocked(invoke).getMockImplementation()!
+      vi.mocked(invoke).mockImplementation(async (command, args) => command === 'list_downloaded_models'
+        ? new Promise((resolve) => { listed = resolve })
+        : invokeNow(command, args))
+      emit('ptt-down')
+      await flush()
+    } else await pressWhileLoading()
+    feedAudio(1.5, 1000)
+    const late = lateAudio()
+    await release()
+    late(2, 2000)
+    if (missing) listed([])
+    else failLoading(new Error('load failed'))
+    await flush(60)
+    if (missing) {
+      expect(lastPresented()).toBe('error')
+      nothingKept()
+    } else expect(recognized().map(segments)).toEqual([[[1000, 1.5]]])
+    expect(h.state.data).toBeNull()
+    expect(orch.getState()).toBe('idle')
+    expect(escape()[0]).toBe('off')
+  })
+
+  it.each([
+    ['ptt-down', false], ['ptt-down', true], ['hands-free', false], ['hands-free', true],
+  ] as const)('「等待中」按 Esc（%s，字幕 %s）：麥克風立刻關，載入完與之後放開都不再有動作', async (key, localCaptionsEnabled) => {
+    await ready({ localCaptionsEnabled })
+    await pressWhileLoading(key)
+    feedAudio(2, 1000)
+    const late = lateAudio()
+    pressEsc()
+    expect(h.state.data).toBeNull()
+    expect(escape()[0]).toBe('off')
+    expect(vi.mocked(bridge.presentOverlay)).toHaveBeenLastCalledWith(expect.objectContaining({ toastText: 'overlay.toastCanceled' }))
+    late(1, 2000)
+    await loaded()
+    await release()
+    nothingKept()
+  })
+
+  it('載入中放開之後，仍可按 Esc 取消', async () => {
+    await ready()
+    await pressWhileLoading()
+    feedAudio(2)
+    await release()
+    pressEsc()
+    await loaded()
+    await flush(60)
+    nothingKept()
+  })
+
+  it('按 Esc 後立刻再按一次：前一次載入完不會關掉這一次的麥克風，聲音也不混入', async () => {
+    await ready()
+    await pressWhileLoading()
+    feedAudio(1, 1000)
+    const late = lateAudio()
+    const finishFirst = finishLoading
+    pressEsc()
+    emit('ptt-up')
+    await pressWhileLoading()
+    feedAudio(1, 2000)
+    late(1, 1000)
+    finishFirst()
+    await flush()
+    expect(h.state.data).not.toBeNull()
+    expect(orch.getState()).toBe('idle')
+    feedAudio(1, 2500)
+    await loaded()
+    expect(orch.getState()).toBe('recording')
+    feedAudio(1, 3000)
+    await release()
+    expect(recognized().map(segments)).toEqual([[[2000, 1], [2500, 1], [3000, 1]]])
+    expect(archived()).toEqual(recognized())
+    expect(store.history).toHaveLength(1)
+  })
+
+  it('按 Esc 時麥克風還在開：等它開好並關掉，才開下一次的', async () => {
+    await ready()
+    loading = new Promise((resolve) => { finishLoading = resolve })
+    const opened = holdCapture()
+    emit('ptt-down')
+    await flush()
+    pressEsc()
+    emit('ptt-up')
+    emit('ptt-down')
+    await flush()
+    expect(startCapture).toHaveBeenCalledTimes(1)
+    await opened()
+    expect(startCapture).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(stopCapture).mock.invocationCallOrder[0])
+      .toBeLessThan(vi.mocked(startCapture).mock.invocationCallOrder[1])
+    expect(h.state.data).not.toBeNull()
+    feedAudio(1, 2000)
+    await loaded()
+    await release()
+    expect(recognized().map(segments)).toEqual([[[2000, 1]]])
+  })
+
+  it('按 Esc 時正在挑麥克風：前一次不再開，也不會關掉下一次的', async () => {
+    await ready()
+    const invokeNow = vi.mocked(invoke).getMockImplementation()!
+    let listed: ((endpoints: unknown[]) => void) | undefined
+    vi.mocked(invoke).mockImplementation(async (command, args) => command === 'list_capture_endpoints' && !listed
+      ? new Promise((resolve) => { listed = resolve })
+      : invokeNow(command, args))
+    loading = new Promise((resolve) => { finishLoading = resolve })
+    emit('ptt-down')
+    await flush()
+    pressEsc()
+    emit('ptt-up')
+    emit('ptt-down')
+    await flush()
+    expect(startCapture).not.toHaveBeenCalled()
+    listed!([])
+    await flush()
+    expect(startCapture).toHaveBeenCalledTimes(1)
+    expect(h.state.data).not.toBeNull()
+    feedAudio(1, 2000)
+    await loaded()
+    await release()
+    expect(recognized().map(segments)).toEqual([[[2000, 1]]])
+  })
+
+  it.each([false, true])('取錄音情境時按 Esc 再按一次（查詢失敗 %s）：晚到的結果不影響新的一次', async (fails) => {
+    await ready()
+    let settle!: () => void
+    vi.mocked(bridge.getRecordingContext).mockImplementationOnce(() => new Promise((resolve, reject) => {
+      settle = () => fails ? reject(new Error('late')) : resolve({
+        appContext: { processName: 'old.exe', windowTitle: 'Old', reason: 'test' },
+        probe: { ...h.state.probe, hwnd: '999', focusHwnd: '999' },
+      } as never)
+    }))
+    emit('ptt-down')
+    await flush()
+    pressEsc()
+    emit('ptt-up')
+    await pressWhileLoading()
+    feedAudio(1, 2000)
+    settle()
+    await flush()
+    expect(startCapture).toHaveBeenCalledTimes(1)
+    await loaded()
+    await release()
+    expect(recognized().map(segments)).toEqual([[[2000, 1]]])
+    expect(vi.mocked(bridge.pasteText).mock.calls.map(([, target]) => target)).toEqual(['100'])
+  })
+
+  it('Esc 的接管：錄音開始時沿用同一個 token，太短與正常結束後都解除', async () => {
+    await ready()
+    await pressWhileLoading()
+    const waiting = escape()
+    await loaded()
+    expect(escape()).toEqual(waiting)
+    feedAudio(1)
+    await release()
+    expect(escape()[0]).toBe('off')
+
+    await pressWhileLoading()
+    expect(escape()).toEqual(['cancel_recording', Number(waiting[1]) + 1])
+    feedAudio(0.3)
+    emit('ptt-up')
+    expect(escape()[0]).toBe('off')
+    expect(orch.getState()).toBe('idle')
+    await loaded()
+    expect(recognized()).toHaveLength(1)
+  })
+
+  it('「等待中」切換 AI 整理：不顯示提示，Esc 仍可取消', async () => {
+    await ready()
+    await pressWhileLoading()
+    orch.showAiEnabledToast(true)
+    expect(lastPresented()).toBe('waiting')
+    pressEsc()
+    await loaded()
+    nothingKept()
+  })
+
+  describe('時長', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] })
+      vi.advanceTimersByTime(1000)
+    })
+
+    it('畫面計時與歷史都包含補送的 3 秒', async () => {
+      await ready()
+      await pressWhileLoading()
+      feedAudio(3)
+      await vi.advanceTimersByTimeAsync(5000)
+      vi.mocked(bridge.updateOverlay).mockClear()
+      await loaded()
+      expect(vi.mocked(bridge.updateOverlay).mock.calls[0][0]).toMatchObject({ state: 'listening', elapsedSec: 3 })
+      await vi.advanceTimersByTimeAsync(1000)
+      feedAudio(1)
+      await release()
+      expect(store.history).toMatchObject([{ durationSec: 4 }])
+    })
+
+    it('載入中放開：時長是放開前的 2 秒，不含等待載入的時間', async () => {
+      await ready()
+      await pressWhileLoading()
+      feedAudio(2)
+      await release()
+      await vi.advanceTimersByTimeAsync(5000)
+      await loaded()
+      await flush(60)
+      expect(store.history).toMatchObject([{ durationSec: 2 }])
+    })
+
+    it('沒有補送時，時長與原來相同', async () => {
+      await ready()
+      emit('ptt-down')
+      await flush()
+      expect(orch.getState()).toBe('recording')
+      await vi.advanceTimersByTimeAsync(2000)
+      feedAudio(2)
+      await release()
+      expect(store.history).toMatchObject([{ durationSec: 2 }])
+    })
+
+    it.each([[60, 240], [270, 30]])('免持的 5 分鐘上限包含補送的 %s 秒', async (before, after) => {
+      await ready()
+      await pressWhileLoading('hands-free')
+      feedAudio(before)
+      await loaded()
+      await vi.advanceTimersByTimeAsync((after - 1) * 1000)
+      expect(orch.getState()).toBe('recording')
+      await vi.advanceTimersByTimeAsync(1000)
+      await flush(60)
+      expect(recognized()).toHaveLength(1)
+    })
+  })
+
+  it('伺服器模式：「等待中」不接管 Esc，放開後照舊等連線完成，時長不加補送', async () => {
+    real.provider = null
+    provider.mode = 'server'
+    let connected!: () => void
+    await startedOrchestrator()
+    provider.connect.mockImplementation((cbs) => {
+      provider.callbacks = cbs
+      return new Promise<void>((resolve) => { connected = resolve })
+    })
+    emit('ptt-down')
+    await flush()
+    expect(escape()[0]).toBe('off')
+    feedAudio(1)
+    emit('ptt-up')
+    await flush()
+    expect(stopCapture).not.toHaveBeenCalled()
+    feedAudio(1)
+    connected()
+    await flush(60)
+    expect(orch.getState()).toBe('processing')
+    expect(provider.stop).toHaveBeenCalledTimes(1)
+    expect(provider.stop.mock.calls[0][0].pttHoldMs).toBeLessThan(500)
   })
 
   it('伺服器模式不補送', async () => {

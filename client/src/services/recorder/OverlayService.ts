@@ -294,10 +294,11 @@ export class OverlayService {
     } catch { /* 原生鉤子不可用時不影響文本插入 */ }
   }
 
-  showWaiting() {
+  /** [自訂] token 大於 0 時，「等待中」就能按 Esc 取消那一次錄音。 */
+  showWaiting(token = 0) {
     this.currentState = 'waiting'
     this.clearMicSourceHint()
-    this.enterTransientState('off', 0)
+    this.enterTransientState(token > 0 ? 'cancel_recording' : 'off', token)
     this.clearFallbackHideTimer()
     void bridge.presentOverlay({
       state: 'waiting',

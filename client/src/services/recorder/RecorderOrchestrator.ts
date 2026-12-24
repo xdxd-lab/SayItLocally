@@ -44,6 +44,7 @@ import { OverlayService } from './OverlayService'
 import { PasteService, type ProbeResult } from './PasteService'
 import { AudioArchiveService } from './AudioArchiveService'
 import { MicLevelMonitor } from './MicLevelMonitor'
+import { CaptureSlot } from './CaptureSlot'
 import { HistoryWriter, type HistoryMetadata } from './HistoryWriter'
 import { RunState } from './RunState'
 import { aiNoticeKey } from './aiNotice'
@@ -103,6 +104,8 @@ const INSERTION_TIMEOUT_MS = 15000
 /** 順延次數上限；用盡就強制把介面從「處理中」放出來。 */
 const MAX_INSERTION_TIMEOUT_EXTENSIONS = 3
 const MODIFIER_PTT_RELEASE_GUARD_MS = 200
+/** 短於這個長度的錄音直接略過。 */
+const MIN_RECORDING_SEC = 0.5
 /** [自訂] S40：停用使用統計 userStats 的保存（與 asrCorrection.ts 的 ASR_CORRECTION_DISABLED 同一寫法） */
 const USER_STATS_RECORDING_DISABLED = true as boolean
 
@@ -244,6 +247,8 @@ export class RecorderOrchestrator {
   })
   /** 拿目標視窗、判斷能不能寫、貼上、給結果分類。狀態怎麼變仍由編排器決定。 */
   private readonly insertion = new InsertionController(new PasteService())
+  /** [自訂] 等待中就能取消、再按一次，所以可能有兩次錄音的啟動流程重疊。 */
+  private readonly capture = new CaptureSlot()
   private get provider(): TranscriptionProvider { return getProvider() }
   /** 5-minute auto-stop timer for hands-free mode */
   private handsFreeAutoStopId: ReturnType<typeof setTimeout> | null = null
@@ -456,7 +461,8 @@ export class RecorderOrchestrator {
       // 立即生效：更新錄音器快取 + 通知 UI + 懸浮窗提示（均無需等待 IPC）
       this.settings.activePresetId = presetId
       setActivePresetKnown(presetId, target.name)
-      if (this.state === 'idle') {
+      // [自訂] 「等待中」不提示：提示會蓋掉等待畫面，也會關掉 Esc 取消
+      if (this.state === 'idle' && !this.startRecordingLock) {
         this.overlayService.showPresetSwitched(target.name)
       }
       addRuntimeEvent('info', 'recorder', 'Cleanup preset switched by shortcut', { presetId, name: target.name })
@@ -495,6 +501,8 @@ export class RecorderOrchestrator {
         // 可逆 processing，沿用同一 run token 取消，避免使用者明明按了卻被競態吞掉。
         if (this.state === 'processing' && this.run.processingCancelable) {
           this.cancelProcessing(token)
+        } else if (this.startRecordingLock && token !== 0 && token === this.activeRunId) {
+          this.endBeforeStart('user')
         } else {
           void this.cancelRecording(token)
         }
@@ -600,6 +608,7 @@ export class RecorderOrchestrator {
       if (this.startRecordingLock) {
         addRuntimeEvent('info', 'ptt', 'event:up deferred — startRecording in progress', this.getPTTEventContext(payload))
         this.run.pendingStopWhileStarting = true
+        if (this.provider.mode === 'local') this.releaseWhileStarting()
         return
       }
       addRuntimeEvent('info', 'ptt', 'event:up ignored', {
@@ -661,7 +670,8 @@ export class RecorderOrchestrator {
   }
 
   showAiEnabledToast(enabled: boolean) {
-    if (this.state === 'idle') this.overlayService.showAiCleanupToggled(enabled)
+    // [自訂] 「等待中」不提示，理由同 handlePresetSwitch
+    if (this.state === 'idle' && !this.startRecordingLock) this.overlayService.showAiCleanupToggled(enabled)
   }
 
   /** 僅更新當前潤色模式（preset）的快取值，無 IPC/熱詞/語言等全量重新整理。
@@ -907,9 +917,14 @@ export class RecorderOrchestrator {
 
   private getLiveElapsedSec() {
     if (this.state === 'recording' && this.run.recordStartPerf > 0) {
-      return elapsedSecFromPerf(this.run.recordStartPerf)
+      return this.getRecordingElapsedSec()
     }
     return this.getAudioDurationSec()
+  }
+
+  /** [自訂] 從開始錄音到現在的秒數，含補送的聲音。 */
+  private getRecordingElapsedSec() {
+    return elapsedSecFromPerf(this.run.recordStartPerf) + this.run.backfilledSec
   }
 
   private getAudioDurationSec() {
@@ -962,6 +977,38 @@ export class RecorderOrchestrator {
     }
   }
 
+
+  /** [自訂] 模型載入完之前就放開：收音到這裡為止，和平常放開一樣不留尾音。載入完再辨識。 */
+  private releaseWhileStarting() {
+    if (this.getAudioDurationSec() < MIN_RECORDING_SEC) {
+      this.endBeforeStart('too_short')
+      return
+    }
+    this.run.releasedWhileStarting = true
+    this.closeStartingCapture(this.activeRunId)
+    this.overlayService.showWaiting(this.activeRunId)
+  }
+
+  /**
+   * [自訂] 錄音還沒開始就結束這一次：不辨識、不留任何東西。provider 還沒收到 start，不必取消；
+   * 模型照常載入完，但這一次已失效，不會接續。
+   */
+  private endBeforeStart(reason: 'user' | 'too_short') {
+    const runId = this.activeRunId
+    const canceled = reason === 'user'
+    addRuntimeEvent('info', 'recorder', 'Recording ended before it started', { runId, reason })
+    this.run.recordedChunks = []
+    this.finishRun(runId)
+    this.closeStartingCapture(runId)
+    if (canceled) this.overlayService.showCanceled()
+    this.resetToIdle({ keepOverlay: canceled })
+  }
+
+  private closeStartingCapture(runId: number) {
+    void this.capture.close(runId).catch((error) => {
+      addRuntimeEvent('warn', 'recorder', 'Failed to stop capture before recording started', { error: String(error) })
+    })
+  }
 
   private async cancelRecording(
     token: number,
@@ -1511,12 +1558,14 @@ export class RecorderOrchestrator {
     this.activeFallbackToken = 0
     this.startRecordingLock = true
     this.run.pendingStopWhileStarting = false
+    this.run.releasedWhileStarting = false
+    this.run.audioSentSamples = 0 // [自訂] 開麥前就放開時，不能拿上一次的長度來判斷
     this.timedOutProcessingContext = null
     this.micLevel.resetMuteState()
 
     // 先給使用者即時視覺反饋；overlay 不聚焦，因此後續原生上下文捕獲仍指向原目標視窗。
     // 首次 WebView 已在啟動空閒期預熱，正常情況下這裡只剩一次輕量 show + emit。
-    this.overlayService.showWaiting()
+    this.overlayService.showWaiting(this.provider.mode === 'local' ? runId : 0)
     // 不等待上下文捕獲、Provider 建連或 AudioWorklet 初始化：提前拿到系統靜音標誌，
     // 好讓第一幀 PCM 一到就能立刻裁決（標誌本身不足以判定，見 pendingOsMicMuted）。
     void this.micLevel.checkConfiguredMicMuted(runId)
@@ -1532,8 +1581,8 @@ export class RecorderOrchestrator {
       const includeTextContext = this.settings.contextAwareWriting && this.settings.aiEnabled
       const recordingContext = await bridge.getRecordingContext(includeTextContext)
       const probe = recordingContext.probe as unknown as ProbeResult
-      if (probe.focusToken && !this.isRunCurrent(runId)) {
-        void bridge.releaseRecordingFocus(probe.focusToken).catch(() => {})
+      if (!this.isRunCurrent(runId)) {
+        if (probe.focusToken) void bridge.releaseRecordingFocus(probe.focusToken).catch(() => {})
         return
       }
       activeAppContext = recordingContext.appContext as unknown as ActiveAppContext
@@ -1548,6 +1597,7 @@ export class RecorderOrchestrator {
         verdict: this.run.cachedProbeResult.verdict,
       })
     } catch {
+      if (!this.isRunCurrent(runId)) return
       activeAppContext = null
       this.run.cachedProbeResult = null
       recordingContextFailed = true
@@ -1632,6 +1682,7 @@ export class RecorderOrchestrator {
     // is handled by the Rust keyboard hook's hard_timeout_release)
     const armHandsFreeTimer = () => {
       if (!this.handsFreeMode) return
+      const remainingSec = MAX_RECORDING_SEC - this.run.backfilledSec // [自訂] 補送的聲音也算在上限內
       this.handsFreeAutoStopId = setTimeout(() => {
         if (this.state === 'recording' && this.handsFreeMode) {
           addRuntimeEvent('warn', 'recorder', 'Hands-free recording is approaching the five-minute limit')
@@ -1642,10 +1693,10 @@ export class RecorderOrchestrator {
               addRuntimeEvent('warn', 'recorder', 'Hands-free recording reached five minutes and stopped automatically')
               void this.stopRecording()
             }
-          }, RECORDING_COUNTDOWN_SEC * 1000)
+          }, Math.max(0, Math.min(RECORDING_COUNTDOWN_SEC, remainingSec)) * 1000)
         }
         // 與上限統一由常量推導，避免"改了上限忘了改提醒時機"
-      }, (MAX_RECORDING_SEC - RECORDING_COUNTDOWN_SEC) * 1000)
+      }, Math.max(0, remainingSec - RECORDING_COUNTDOWN_SEC) * 1000)
     }
 
     // 凍結本次的 AI 配置。理由是事後解釋：使用者錄完之後改了設定（這次排查裡他就把
@@ -1700,11 +1751,13 @@ export class RecorderOrchestrator {
     this.run.captureReadyPromise = new Promise<void>((resolve) => { resolveCaptureReady = resolve })
 
     try {
+      // [自訂] 這次錄音已取消，或已經放開：不再收音
+      const ended = () => !this.isRunCurrent(runId) || this.run.releasedWhileStarting
 
-      const openCapture = (deviceId: string) => startCapture(
+      const openCapture = (deviceId: string) => this.capture.open(runId, ended, () => startCapture(
         deviceId || undefined,
         (buffer) => {
-          if (!this.isRunCurrent(runId)) return
+          if (ended()) return
           if (this.run.audioSentSamples === 0) {
             console.log('[ptt-diag] first onData buffer', {
               byteLength: buffer.byteLength,
@@ -1716,7 +1769,7 @@ export class RecorderOrchestrator {
         },
         undefined,
         (pcmFrame) => {
-          if (!this.isRunCurrent(runId)) return
+          if (ended()) return
           this.run.audioSentSamples += pcmFrame.length
           const bars = computeBarsFromPCM(pcmFrame, this.overlayWaveState, {
             barCount: this.overlayService.getBarCount(),
@@ -1728,12 +1781,12 @@ export class RecorderOrchestrator {
           this.micLevel.onFrame(pcmFrame)
         },
         this.settings.noiseSuppression,
-      )
+      ))
 
       // 先決定開啟哪個麥克風（系統預設被換成虛擬音效卡時改用真實麥克風，見 micRouting.ts），
       // 再開流。整段和 WebSocket 連線並行，不拖慢啟動。
       this.activeMic = null
-      const captureTask = (async () => {
+      const captureTask = this.capture.queue(async () => {
         const { plan, endpoints } = await resolveMicPlan(this.settings.micId)
         let finalPlan: MicPlan = plan
         let result = await openCapture(plan.deviceId)
@@ -1741,14 +1794,14 @@ export class RecorderOrchestrator {
         // 現在流開著，名字拿得到了，再判一次；要換就重開一次流，此時還沒發 start，丟不了音訊。
         if (plan.reason === 'unmapped' && this.isRunCurrent(runId)) {
           const retry = await resolveMicPlan('', { endpoints, webDevices: result.devices })
-          finalPlan = retry.plan
-          if (retry.plan.reason === 'virtual_avoided') {
+          if (!ended()) finalPlan = retry.plan // [自訂] 放開後不再重開
+          if (finalPlan.reason === 'virtual_avoided') {
             // 虛擬音效卡那一小段（約百毫秒的全 0）不必清掉：服務端和本地存檔拿到的是同一份
-            result = await openCapture(retry.plan.deviceId)
+            result = await openCapture(finalPlan.deviceId)
           }
         }
         return { result, plan: finalPlan, endpoints }
-      })()
+      })
 
       // 並行執行 WebSocket 連線和麥克風採集，減少等待時間
       const [, captureTaskResult, selectionAiConfig] = await Promise.all([
@@ -1760,7 +1813,7 @@ export class RecorderOrchestrator {
       if (this.isRunCurrent(runId)) this.activeMic = this.describeActiveMic(captureResult, micEndpoints)
       resolveCaptureReady!()
       if (!this.isRunCurrent(runId)) {
-        await stopCapture().catch(() => { })
+        await this.capture.close(runId).catch(() => { }) // [自訂] 下一次錄音可能已經開了麥克風
         return
       }
 
@@ -1788,8 +1841,10 @@ export class RecorderOrchestrator {
       // [自訂] 麥克風比 provider 早開：閒置卸載後要先載回模型，可能等上幾秒。那段聲音會進存檔，
       // 但 start 之前送出的 provider 不收，所以在這裡依序補送。從 start 到補完之間沒有 await，
       // 新的聲音插不進來，不會重複、漏掉或亂序。
+      this.run.backfilledSec = 0
       if (this.provider.mode === 'local') {
         for (const chunk of this.run.recordedChunks) this.provider.sendAudio(chunk)
+        this.run.backfilledSec = this.getAudioDurationSec()
       }
       addRuntimeEvent('info', 'recorder', 'Start sent; audio capture beginning')
 
@@ -1872,7 +1927,7 @@ export class RecorderOrchestrator {
       // 否則會把新一代重置掉、還彈一條「啟動失敗」。
       if (!this.isRunCurrent(runId)) {
         addRuntimeEvent('info', 'recorder', 'Start failed for a stale run; ignored', { runId, error: String(error) })
-        await stopCapture().catch(() => { })
+        await this.capture.close(runId).catch(() => { })
         return
       }
       this.startRecordingLock = false
@@ -1880,7 +1935,7 @@ export class RecorderOrchestrator {
       // 錄音啟動失敗也要恢復系統輸出，避免系統一直靜音
       this.restoreSystemMuteIfNeeded()
       addRuntimeEvent('error', 'recorder', 'Failed to start recording', { error: String(error) })
-      try { await stopCapture() } catch { /* ignore */ }
+      try { await this.capture.close(runId) } catch { /* ignore */ }
       this.finishRun(runId)
       this.provider.cancel()
       // 在懸浮窗顯示錯誤資訊，讓使用者知道發生了什麼
@@ -1930,7 +1985,7 @@ export class RecorderOrchestrator {
     this.restoreSystemMuteIfNeeded()
 
     const audioDur = this.getAudioDurationSec()
-    const pttHoldMs = elapsedSecFromPerf(this.run.recordStartPerf) * 1000
+    const pttHoldMs = this.getRecordingElapsedSec() * 1000
     const wallTimeSec = pttHoldMs / 1000
     this.run.wallTimeAtStopSec = wallTimeSec
     console.log('[ptt-diag] stopRecording', {
@@ -1953,7 +2008,7 @@ export class RecorderOrchestrator {
       })
       // 不再丟棄音訊，保留以便使用者回放和重新識別
     }
-    if (audioDur < 0.5) {
+    if (audioDur < MIN_RECORDING_SEC) {
       addRuntimeEvent('info', 'recorder', 'Recording shorter than 0.5s; canceled provider and discarded audio')
       this.provider.cancel()
       this.finishRun(runId)

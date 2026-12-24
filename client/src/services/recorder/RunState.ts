@@ -21,6 +21,10 @@ export class RunState {
   processingCancelable = false
   /** PTT up arrived while startRecording was still initializing — stop immediately after setup */
   pendingStopWhileStarting = false
+  /** [自訂] 模型載入完之前就放開：收音到放開為止，之後的聲音一律不收。 */
+  releasedWhileStarting = false
+  /** [自訂] 補送的聲音有幾秒。recordStartPerf 從載入完才起算，算時長要加上它。 */
+  backfilledSec = 0
   finalReceivedAt = 0
   recordedChunks: ArrayBuffer[] = []
   captureReadyPromise: Promise<void> | null = null
