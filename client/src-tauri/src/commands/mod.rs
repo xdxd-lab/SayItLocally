@@ -5,6 +5,7 @@ pub mod backup;
 pub mod corrupt_db;
 mod diag_redact;
 pub mod diagnostics;
+pub mod exit_guard; // [自訂] SC-102
 pub mod export;
 pub mod paste;
 pub mod permissions;

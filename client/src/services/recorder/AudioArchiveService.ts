@@ -15,6 +15,22 @@ const AUDIO_ARCHIVE_WAIT_MS = 30_000
 /** [自訂] 與 Rust commands/storage.rs 的 history_update 一致：要更新的記錄不存在。 */
 const HISTORY_RECORD_NOT_FOUND = 'HISTORY_RECORD_NOT_FOUND'
 
+/** [自訂] SC-102：歷史暫時不接受修改（正在還原備份，或結束 App 時的寫入還沒結束）。 */
+const HISTORY_CLOSED = 'HISTORY_CLOSED'
+const HISTORY_CLOSED_RETRY_MS = 500
+
+/** 補上錄音路徑。歷史暫停修改時等它重新開放；還原成功後會一直關到重開，所以不會連到還原後的記錄。 */
+async function linkRecording(recordId: string, audioFilePath: string): Promise<void> {
+  for (;;) {
+    try {
+      return await updateHistoryRecord(recordId, { audioFilePath })
+    } catch (error) {
+      if (!String(error).includes(HISTORY_CLOSED)) throw error
+      await new Promise((resolve) => setTimeout(resolve, HISTORY_CLOSED_RETRY_MS))
+    }
+  }
+}
+
 /**
  * 一次錄音的音訊存檔。
  *
@@ -144,7 +160,7 @@ export class AudioArchiveService {
           return
         }
         try {
-          await updateHistoryRecord(archive.recordId, { audioFilePath: latePath })
+          await linkRecording(archive.recordId, latePath)
           void bridge.emit('history-updated')
           addRuntimeEvent('info', 'recorder', 'Attached late audio archive to its history record', {
             recordId: archive.recordId,

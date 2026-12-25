@@ -9,6 +9,7 @@ import zhTW from '@/i18n/locales/zh-TW.json'
 
 const update = vi.hoisted(() => vi.fn())
 vi.mock('@/services/store', () => ({ updateHistoryRecord: update }))
+vi.mock('@/services/bridge', () => ({ syncHistoryEdits: vi.fn(), listen: vi.fn(async () => () => {}) }))
 
 let edits: typeof import('../historyEdits')
 const onSaved = vi.fn<(id: string, patch: unknown) => void>()

@@ -1,6 +1,7 @@
 use serde_json::Value;
 use tauri::{AppHandle, Manager, State};
-use crate::storage::Storage;
+use crate::storage::{Storage, HISTORY_CLOSED_ERROR};
+use super::exit_guard::GUARD;
 use std::sync::{Mutex, MutexGuard};
 
 // [自訂] S61：同一臨界區內讀取設定並完成落盤，關閉後才統計待保留資料。
@@ -143,7 +144,12 @@ fn keep_existing_recording(record: &mut Value, exists: impl Fn(&str) -> bool) ->
 
 #[tauri::command]
 pub fn history_update(id: String, patch: Value, storage: State<Storage>) -> Result<(), String> {
-    update_history(&storage, &id, &patch, recording_exists)
+    if GUARD.refuses(&id, &patch) { // [自訂] SC-102
+        return Err(HISTORY_CLOSED_ERROR.into());
+    }
+    update_history(&storage, &id, &patch, recording_exists)?;
+    GUARD.written(&id, &patch);
+    Ok(())
 }
 
 // [自訂] SC-93：錄音晚存好時才補路徑，這時它可能已隨「刪除所有錄音」刪掉。寫入後再檢查，
@@ -162,13 +168,16 @@ fn update_history(storage: &Storage, id: &str, patch: &Value, exists: impl Fn(&s
 fn history_update_error(error: rusqlite::Error) -> String {
     match error {
         rusqlite::Error::QueryReturnedNoRows => "HISTORY_RECORD_NOT_FOUND".into(),
+        rusqlite::Error::InvalidParameterName(code) if code == HISTORY_CLOSED_ERROR => code,
         other => other.to_string(),
     }
 }
 
 #[tauri::command]
 pub fn history_delete(id: String, storage: State<Storage>) -> Result<(), String> {
-    storage.history_delete(&id).map_err(|e| e.to_string())
+    storage.history_delete(&id).map_err(|e| e.to_string())?;
+    GUARD.forget(&id); // [自訂] SC-102
+    Ok(())
 }
 
 // [自訂] S61：也計入未連結到歷史列的本機錄音。
@@ -199,7 +208,9 @@ pub async fn history_clear_retained(
         clear_confirmed_history(
             &storage, history_count, audio_count, super::audio::retained_recordings()?,
             super::audio::remove_recording,
-        )
+        )?;
+        GUARD.forget_all(); // [自訂] SC-102
+        Ok(())
     }).await.map_err(|e| e.to_string())?
 }
 
@@ -346,6 +357,10 @@ mod retention_tests {
         let storage = Storage::new(PathBuf::from(":memory:")).unwrap();
         let update = || storage.history_update("gone", &serde_json::json!({})).map_err(history_update_error);
         assert_eq!(update().unwrap_err(), "HISTORY_RECORD_NOT_FOUND");
+        // [自訂] SC-102：停止修改期間要用別的代碼，否則前端會刪掉晚到的錄音
+        let gate = storage.close_history();
+        assert_eq!(update().unwrap_err(), HISTORY_CLOSED_ERROR);
+        drop(gate);
         storage.db.lock().unwrap().execute("DROP TABLE history_records", []).unwrap();
         let error = update().unwrap_err();
         assert!(!error.contains("HISTORY_RECORD_NOT_FOUND"), "{error}");

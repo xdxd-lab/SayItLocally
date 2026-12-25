@@ -1,13 +1,15 @@
-import { useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Feedback } from '@/components/ui/feedback'
 import { useT } from '@/i18n/useT'
 import { copyText } from '@/services/bridge'
 import {
   cancelHistoryDiscard,
+  connectHistoryExitGuard,
   discardHistoryEdits,
   getHistoryDiscardRequest,
   getUnsavedHistoryEdits,
+  isHistoryExitBlocked,
   requestHistoryDiscard,
   retryHistoryEdits,
   subscribeHistoryEdits,
@@ -21,7 +23,10 @@ export default function UnsavedHistoryEdits() {
   const t = useT()
   const unsaved = useSyncExternalStore(subscribeHistoryEdits, getUnsavedHistoryEdits, getUnsavedHistoryEdits)
   const discarding = useSyncExternalStore(subscribeHistoryEdits, getHistoryDiscardRequest, getHistoryDiscardRequest)
+  const exitBlocked = useSyncExternalStore(subscribeHistoryEdits, isHistoryExitBlocked, isHistoryExitBlocked)
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
+
+  useEffect(connectHistoryExitGuard, [])
 
   if (unsaved.length === 0) return null
 
@@ -46,7 +51,7 @@ export default function UnsavedHistoryEdits() {
     <div className="mx-auto mb-4 max-w-4xl">
       <Feedback
         tone="warning"
-        message={t('history.unsavedEdits', { count: unsaved.length })}
+        message={t(exitBlocked ? 'history.unsavedExitBlocked' : 'history.unsavedEdits', { count: unsaved.length })}
         detail={detail || undefined}
         actions={[
           { label: t('common.retry'), onClick: () => void retryHistoryEdits(), disabled: allLocked },

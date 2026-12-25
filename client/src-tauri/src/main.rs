@@ -865,6 +865,7 @@ fn main() {
             commands::storage::history_retained_counts, // [自訂] S61
             commands::storage::history_clear_retained,
             commands::storage::history_set_favorite,
+            commands::exit_guard::sync_history_edits, // [自訂] SC-102
             // Window
             commands::window::present_overlay,
             commands::window::show_overlay,
@@ -1047,10 +1048,17 @@ fn main() {
                     window::show_main_window(&w);
                 }
             }
+            // [自訂] SC-102：有歷史修改存不進去時，先取消這次結束並提醒。重開不能取消。
+            if let tauri::RunEvent::ExitRequested { code, api, .. } = &event {
+                if *code != Some(tauri::RESTART_EXIT_CODE) && !commands::exit_guard::may_exit(app_handle) {
+                    api.prevent_exit();
+                }
+            }
             if let tauri::RunEvent::Exit = event {
                 // [自訂] 結束時自動安裝更新已註解停用：
                 // commands::system::install_pending_update_on_exit(app_handle);
-                let _ = app_handle;
+                // [自訂] SC-102：上面攔不到的結束方式，在這裡存還沒存的歷史修改。
+                commands::exit_guard::write_before_exit(app_handle);
                 // [自訂] SC-62 補充（F10b）：結束前把佇列裡的前端日誌寫完（有上限，不拖住結束）。
                 commands::system::flush_debug_log(commands::system::DEBUG_LOG_FLUSH_TIMEOUT);
             }

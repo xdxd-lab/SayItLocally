@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::borrow::Cow;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub(crate) mod recovery;
@@ -63,7 +63,11 @@ pub struct Storage {
     volatile: bool,
     // [自訂] SC-56：本次啟動經過任何復原模式（含換新磁碟庫）。
     recovered: bool,
+    history_gate: Arc<()>, // [自訂] SC-102：見 close_history
 }
+
+/// [自訂] SC-102：歷史已停止修改。不能和「記錄不存在」混用，那個代碼會讓前端刪掉晚到的錄音。
+pub(crate) const HISTORY_CLOSED_ERROR: &str = "HISTORY_CLOSED";
 
 /// [自訂] SC-55：記憶體庫不接受還原與匯入，前端依此碼顯示說明。
 pub(crate) const VOLATILE_STORAGE_ERROR: &str = "BACKUP_VOLATILE_STORAGE";
@@ -157,7 +161,7 @@ impl Storage {
             }
         }
         db.busy_timeout(Duration::from_secs(5))?;
-        Ok(Self { db: Mutex::new(db), recovery_lease: None, volatile: !disk, recovered: false })
+        Ok(Self { db: Mutex::new(db), recovery_lease: None, volatile: !disk, recovered: false, history_gate: Arc::default() })
     }
 
     fn initialize_schema(db: &mut Connection) -> SqlResult<()> {
@@ -462,7 +466,39 @@ impl Storage {
 
     pub fn history_update(&self, id: &str, patch: &Value) -> SqlResult<()> {
         let db = self.conn();
+        // [自訂] SC-102：拿到資料庫後才看，等鎖期間開始的還原也擋得住。
+        if self.history_is_closed() {
+            return Err(rusqlite::Error::InvalidParameterName(HISTORY_CLOSED_ERROR.into()));
+        }
+        self.history_update_on(&db, id, patch)
+    }
 
+    /// [自訂] SC-102：結束 App 時存一筆修改，回傳有沒有處理好。`live` 在拿到寫入鎖之後才問，作廢後不會
+    /// 再寫。記錄已刪除就不必存，也不會復活。
+    pub(crate) fn history_save_if(&self, id: &str, patch: &Value, live: impl Fn() -> bool) -> SqlResult<bool> {
+        let mut db = self.conn();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if !live() || self.history_is_closed() {
+            return Ok(false);
+        }
+        match self.history_update_on(&tx, id, patch) {
+            Err(rusqlite::Error::QueryReturnedNoRows) => {}
+            result => result?,
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// [自訂] SC-102：回傳值還在時不接受歷史修改。還原失敗或 panic 會放開，成功就一直留著。
+    pub(crate) fn close_history(&self) -> Arc<()> {
+        self.history_gate.clone()
+    }
+
+    pub(crate) fn history_is_closed(&self) -> bool {
+        Arc::strong_count(&self.history_gate) > 1
+    }
+
+    fn history_update_on(&self, db: &Connection, id: &str, patch: &Value) -> SqlResult<()> {
         // [自訂] 讀不到或記錄不存在都要回報，不能讓前端以為修改已經存好。
         let raw_json: String = db.query_row(
             "SELECT raw_json FROM history_records WHERE id = ?1",
@@ -473,6 +509,11 @@ impl Storage {
         let mut prev: serde_json::Map<String, Value> = serde_json::from_str(&raw_json).unwrap_or_default();
         let prev_chars = prev.get("charCount").and_then(|v| v.as_i64()).unwrap_or(0);
         let prev_dur = prev.get("durationSec").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        // [自訂] SC-102：沒有文字的辨識結果送出後，結束 App 的寫入可能剛存好修改，不能洗掉它。
+        let edited = prev.contains_key("manualEditedAt") && prev.get("isEmpty") == Some(&Value::Bool(false));
+        if edited && patch["isEmpty"] == true && patch.get("manualEditedAt").is_none() {
+            return Err(rusqlite::Error::InvalidParameterName(HISTORY_CLOSED_ERROR.into()));
+        }
 
         if let Some(patch_obj) = patch.as_object() {
             for (k, v) in patch_obj {
@@ -497,7 +538,7 @@ impl Storage {
         )?;
 
         // Update stats: subtract old, add new
-        self.update_stats_replacement(&db, prev_chars, prev_dur, char_count, duration_sec);
+        self.update_stats_replacement(db, prev_chars, prev_dur, char_count, duration_sec);
         Ok(())
     }
 
