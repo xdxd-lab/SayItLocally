@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
-/// 結束時在主執行緒最多等這麼久，還沒開始提交就作廢。
+/// 結束時在主執行緒每一段最多等這麼久，還沒開始提交就作廢。
 const WRITE_LIMIT: Duration = Duration::from_millis(2000);
 /// 已經開始提交的收不回來，再等這麼久的結果。
 const COMMIT_LIMIT: Duration = Duration::from_millis(500);
@@ -107,9 +107,11 @@ impl ExitGuard {
         edits.retain(|edit| held.saved.get(&edit.id).map_or(true, |at| edit.edited_at > *at));
         let mut bytes = 0;
         for (index, edit) in edits.iter_mut().enumerate() {
-            bytes += edit.patch.as_ref().map_or(0, |patch| patch["llmText"].as_str().map_or(0, str::len));
-            if index >= MAX_EDITS || bytes > MAX_BYTES {
+            let size = edit.patch.as_ref().map_or(0, |patch| patch["llmText"].as_str().map_or(0, str::len));
+            if index >= MAX_EDITS || bytes + size > MAX_BYTES {
                 edit.patch = None;
+            } else {
+                bytes += size; // 只算留下的，否則一筆太大，後面的都存不了
             }
         }
         held.warned.retain(|(id, _)| edits.iter().any(|edit| edit.id == *id));
@@ -196,13 +198,29 @@ const WRITING: u8 = 0;
 const COMMITTING: u8 = 1;
 const STOPPED: u8 = 2;
 
-/// 在另一條執行緒照 `plan` 分好的寫入。`limit` 內沒開始提交就作廢，之後一定不會再寫進去；已經在提交的再等一下。
-/// 回傳 true 表示提交還沒有結果。`save` 把交給它的放在同一個交易，提交前要先問能不能提交。
+/// 照 `plan` 分好的寫入，回傳 true 表示提交還沒有結果。`save` 把交給它的放在同一個交易，提交前要先問能不能提交。
+/// 一起存的沒存好就不碰其他的。逐筆存的時間另外算：前面用掉的時間不能讓提醒過的沒重試就捨棄。
 fn write_within(
     guard: &Arc<ExitGuard>,
     limit: Duration,
     (together, each): Plan,
-    save: impl Fn(&[(&str, &Value)], &dyn Fn() -> bool) -> bool + Send + 'static,
+    save: impl Fn(&[(&str, &Value)], &dyn Fn() -> bool) -> bool + Send + Sync + 'static,
+) -> bool {
+    let (save, first) = (Arc::new(save), together.iter().map(HeldEdit::version).collect::<Vec<_>>());
+    let committing = !together.is_empty() && write_batches(guard, limit, vec![together], save.clone());
+    // 看留著的內容，不看有沒有逾時：可能剛好在逾時的那一刻存好
+    if !committing && guard.held().edits.iter().any(|edit| first.contains(&edit.version())) {
+        return false;
+    }
+    !each.is_empty() && write_batches(guard, limit, each.into_iter().map(|edit| vec![edit]).collect(), save) || committing
+}
+
+/// 在另一條執行緒寫入，每批一個交易。`limit` 內沒開始提交就作廢，之後一定不會再寫進去；已經在提交的再等一下。
+fn write_batches(
+    guard: &Arc<ExitGuard>,
+    limit: Duration,
+    batches: Vec<Vec<HeldEdit>>,
+    save: Arc<impl Fn(&[(&str, &Value)], &dyn Fn() -> bool) -> bool + Send + Sync + 'static>,
 ) -> bool {
     let (done, finished) = std::sync::mpsc::channel::<()>();
     let state = Arc::new(AtomicU8::new(WRITING));
@@ -218,11 +236,8 @@ fn write_within(
                 edits.iter().for_each(|edit| owner.saved(&edit.id, edit.edited_at));
             }
             turn(COMMITTING, WRITING); // 要在記下結果之後
-            stored
         };
-        if together.is_empty() || store(&together) {
-            each.chunks(1).for_each(|edit| drop(store(edit)));
-        }
+        batches.iter().for_each(|edits| store(edits));
     });
     let late = |limit| finished.recv_timeout(limit) == Err(RecvTimeoutError::Timeout);
     late(limit) && state.swap(STOPPED, Ordering::SeqCst) == COMMITTING && late(COMMIT_LIMIT)
@@ -720,8 +735,8 @@ mod tests {
     #[test]
     fn edits_over_the_limit_are_reminded_instead_of_dropped() {
         let many: Vec<_> = (0..MAX_EDITS + 1).map(|index| edit(&index.to_string(), "字", 5)).collect();
-        let big = "x".repeat(MAX_BYTES);
-        for (edits, kept) in [(many, MAX_EDITS), (vec![edit("a", &big, 5), edit("b", "字", 6)], 1)] {
+        let (big, over) = ("x".repeat(MAX_BYTES), "x".repeat(MAX_BYTES + 1));
+        for (edits, kept) in [(many, MAX_EDITS), (vec![edit("a", &big, 5), edit("b", "字", 6)], 1), (vec![edit("a", &over, 5), edit("b", "字", 6), edit("c", "字", 7)], 2)] {
             let guard = guard();
             sync(&guard, edits);
             assert_eq!(guard.held().edits.iter().filter(|edit| edit.patch.is_some()).count(), kept);
@@ -739,6 +754,9 @@ mod tests {
             assert!(guard.check(false, saves_all));
             assert_eq!(*saved.lock().unwrap(), kept);
         }
+        let guard = guard();
+        sync(&guard, vec![edit("a", &big, 5)]);
+        assert!(guard.held().edits[0].patch.is_some(), "exactly at the limit still fits");
     }
 
     #[test]
@@ -813,20 +831,75 @@ mod tests {
         }
     }
 
+    /// 提醒過 `a` 之後又改了 `b`。`b` 在時限過後才提交完，`a` 仍要有自己的時間。
     #[test]
-    fn a_commit_without_a_result_counts_as_saved() {
-        let (guard, db) = (guard(), storage(&["a"]));
-        sync(&guard, vec![edit("a", "新", 5)]);
+    fn reminded_edits_are_retried_even_when_the_new_ones_took_all_the_time() {
+        for commit in [true, false] {
+            let (guard, db) = (guard(), storage(&["a", "b"]));
+            sync(&guard, vec![edit("a", "甲", 5)]);
+            assert!(!guard.check(false, fails));
+            let before = everything(&db);
+            sync(&guard, vec![edit("a", "甲", 5), edit("b", "乙", 6)]);
+            let (write, resume, allowed) = slow_commit(&guard, &db, commit);
+            let result = std::thread::spawn(move || {
+                // 每次提交都拖到時限之後。沒存好就不該有第二次
+                let mut commits = 0;
+                while let Ok(may) = allowed.recv() {
+                    assert!(may);
+                    commits += 1;
+                    std::thread::sleep(SOON * 2);
+                    resume.send(()).unwrap();
+                }
+                commits
+            });
+            assert_eq!(guard.check(false, write), commit);
+            assert_eq!(result.join().unwrap(), if commit { 2 } else { 1 });
+            until(|| idle(&guard));
+            if commit {
+                assert_eq!(["a", "b"].map(|id| text(&db, id).unwrap()), ["甲", "乙"]);
+            } else {
+                assert_eq!(everything(&db), before, "a cancelled exit changes nothing");
+            }
+        }
+    }
+
+    /// 新的那批提交一直沒有結果：已經確定會結束，提醒過的照樣試，總共等待仍有上限。
+    #[test]
+    fn both_stages_together_are_bounded() {
+        let (guard, db) = (guard(), storage(&["a", "b"]));
+        sync(&guard, vec![edit("a", "甲", 5)]);
+        assert!(!guard.check(false, fails));
+        sync(&guard, vec![edit("a", "甲", 5), edit("b", "乙", 6)]);
         let (write, resume, allowed) = slow_commit(&guard, &db, true);
         let started = Instant::now();
-        // 不能取消：之後才存好的話，使用者可能已經按了捨棄
-        assert!(guard.check(false, write));
-        assert!(started.elapsed() >= COMMIT_LIMIT && started.elapsed() < Duration::from_secs(3));
+        assert!(guard.check(false, write), "it may still be saved, so the exit goes on");
+        assert!(started.elapsed() >= COMMIT_LIMIT + SOON * 2, "the reminded edit has its own time");
+        assert!(started.elapsed() < (COMMIT_LIMIT + SOON) * 2 + Duration::from_secs(1));
         assert!(allowed.recv().unwrap() && guard.refuses());
-        assert!(guard.check(true, never), "the last step does not wait again");
+        resume.send(()).unwrap();
+        assert!(!allowed.recv().unwrap(), "the second stage has given up");
         resume.send(()).unwrap();
         until(|| idle(&guard));
-        assert_eq!(text(&db, "a").unwrap(), "新");
+        assert_eq!(["a", "b"].map(|id| text(&db, id).unwrap()), ["原文", "乙"], "too late, never lands");
+        assert!((WRITE_LIMIT + COMMIT_LIMIT) * 2 <= Duration::from_secs(5), "told to the owner");
+    }
+
+    #[test]
+    fn a_commit_without_a_result_counts_as_saved() {
+        for last in [false, true] {
+            let (guard, db) = (guard(), storage(&["a"]));
+            sync(&guard, vec![edit("a", "新", 5)]);
+            let (write, resume, allowed) = slow_commit(&guard, &db, true);
+            let started = Instant::now();
+            // 不能取消：之後才存好的話，使用者可能已經按了捨棄
+            assert!(guard.check(last, write));
+            assert!(started.elapsed() >= COMMIT_LIMIT && started.elapsed() < Duration::from_secs(3));
+            assert!(allowed.recv().unwrap() && guard.refuses());
+            assert!(guard.check(true, never), "the last step does not wait again");
+            resume.send(()).unwrap();
+            until(|| idle(&guard));
+            assert_eq!(text(&db, "a").unwrap(), "新");
+        }
         assert!(WRITE_LIMIT + COMMIT_LIMIT <= Duration::from_millis(2500), "promised to the owner");
     }
 

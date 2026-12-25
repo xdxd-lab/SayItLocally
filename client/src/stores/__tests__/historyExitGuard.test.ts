@@ -332,14 +332,15 @@ describe('輸入法選字中', () => {
   const event = (value: string) => ({ currentTarget: { value } })
   let ime: ReturnType<typeof composingTextHandlers>
   const leave = vi.fn()
+  const box = { currentTarget: {} }
   beforeEach(() => {
     leave.mockReset().mockImplementation(() => edits.commitHistoryDraft('a'))
     ime = composingTextHandlers((text, selecting) => edits.changeHistoryDraft('a', text, selecting), leave)
     type('a', '確定')
-    ime.onFocus()
+    ime.onFocus(box)
   })
   function select(text: string) {
-    ime.onCompositionStart()
+    ime.onCompositionStart(box)
     ime.onChange(event(text))
   }
 
@@ -408,8 +409,8 @@ describe('輸入法選字中', () => {
   it('切換 App 再回來接著選字，選定後不會關掉編輯框', async () => {
     select('確定ㄋ')
     ime.onBlur()
-    ime.onFocus()
-    ime.onCompositionUpdate()
+    ime.onFocus(box)
+    ime.onCompositionUpdate(box)
     ime.onChange(event('確定ㄋㄧˇ'))
     await flush()
     expect(native()).toEqual([['a', '確定']])
@@ -418,10 +419,49 @@ describe('輸入法選字中', () => {
     // 系統沒有說選字結束，重新點進來打字也不會一直當成選字
     select('確定你ㄋ')
     ime.onBlur()
-    ime.onFocus()
+    ime.onFocus(box)
     ime.onChange(event('確定你們'))
     await flush()
     expect(native()).toEqual([['a', '確定你們']])
+  })
+
+  it('選字中切走、切回，沒打字又切走：編輯框和還沒選定的字都留著', async () => {
+    select('確定ㄋㄧˇ')
+    for (let i = 0; i < 2; i++) {
+      ime.onBlur()
+      ime.onFocus(box)
+    }
+    ime.onBlur()
+    await flush()
+    expect(leave).not.toHaveBeenCalled()
+    expect(edits.getHistoryDraft('a')).toBe('確定ㄋㄧˇ')
+    expect(native()).toEqual([['a', '確定']])
+    ime.onCompositionEnd(event('確定你'))
+    await flush()
+    expect(leave).toHaveBeenCalledTimes(1)
+    expect(update).toHaveBeenCalledExactlyOnceWith('a', expect.objectContaining({ llmText: '確定你' }))
+  })
+
+  it('系統沒有說選字結束：切回來打的字算數，失焦就存', async () => {
+    select('確定ㄋ')
+    ime.onBlur()
+    ime.onFocus(box)
+    ime.onChange(event('確定你們'))
+    ime.onBlur()
+    await flush()
+    expect(leave).toHaveBeenCalledTimes(1)
+    expect(update).toHaveBeenCalledExactlyOnceWith('a', expect.objectContaining({ llmText: '確定你們' }))
+  })
+
+  it('選字中關掉的編輯框，重新打開後沒打字也關得掉', () => {
+    select('確定ㄋ')
+    ime.onBlur()
+    edits.cancelHistoryDraft('a')
+    edits.openHistoryDraft('a', '原文')
+    ime.onFocus({ currentTarget: {} })
+    ime.onBlur()
+    expect(leave).toHaveBeenCalledTimes(1)
+    expect(edits.getHistoryDraft('a')).toBeUndefined()
   })
 
   it('選字中那一列消失：只存確定的文字，再打開不會看到選字中的', async () => {

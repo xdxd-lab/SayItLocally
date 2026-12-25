@@ -99,6 +99,8 @@ class World {
   confirmed = ''
   /** 選字中失焦了，等選定才離開。 */
   blurred = false
+  /** 目前的編輯框，每次打開都是新的。 */
+  box = { currentTarget: {} }
   ime = this.editor()
 
   constructor(readonly id: string, seed: Patch) {
@@ -298,7 +300,8 @@ const USER_OPS: Record<string, (world: World) => void> = {
     if (edits.getHistoryDraft(world.id) !== undefined) return
     edits.openHistoryDraft(world.id, world.db.llmText || SHOWN)
     world.opened = edits.getHistoryDraft(world.id) ?? ''
-    world.ime.onFocus()
+    world.box = { currentTarget: {} }
+    world.ime.onFocus(world.box)
   },
   type: (world) => {
     if (world.selecting !== null) return
@@ -324,7 +327,9 @@ const USER_OPS: Record<string, (world: World) => void> = {
   blur: (world) => {
     if (world.selecting === null) return edits.commitHistoryDraft(world.id)
     world.blurred = true
+    const open = editable(world)
     world.ime.onBlur()
+    world.check(editable(world) === open, '選字中失焦不該關掉編輯框')
   },
   submit: (world) => edits.submitHistoryDraft(world.id),
   retryAll: () => { void edits.retryHistoryEdits() },
@@ -359,14 +364,19 @@ const USER_OPS: Record<string, (world: World) => void> = {
 const SELECT_OPS: Record<string, (world: World) => void> = {
   select: (world) => {
     if (!editable(world)) return
-    if (world.blurred) world.ime.onFocus()
+    if (world.blurred) world.ime.onFocus(world.box)
     if (world.selecting === null) {
       world.confirmed = edits.getHistoryDraft(world.id)!
-      world.ime.onCompositionStart()
-    } else world.ime.onCompositionUpdate()
+      world.ime.onCompositionStart(world.box)
+    } else world.ime.onCompositionUpdate(world.box)
     world.blurred = false
     world.selecting = `選字中${++world.serial}`
     world.ime.onChange(event(world.selecting))
+  },
+  refocus: (world) => {
+    if (!world.blurred || !editable(world)) return
+    world.ime.onFocus(world.box)
+    world.blurred = false
   },
   // WebKit：最後的 input 在 compositionend 之前
   choose: (world) => {
