@@ -195,7 +195,7 @@
   "history.deleteFailed": "Could not delete this history entry. If its recording is playing, stop playback and try again.",
   "history.saveFailed": "Your change couldn't be saved. Try again.",
   "history.unsavedEdits": "Edits to {count} history entries weren't saved. The text stays here, and the app will try again when you quit.",
-  "history.unsavedExitBlocked": "Edits to {count} history entries weren't saved, so the app didn't quit. Quit again to discard them. If you were logging out or shutting down, do that again too.",
+  "history.unsavedExitBlocked": "Edits to {count} history entries haven't been saved, so the app didn't quit. If you quit again, each one is tried again and any that can't be saved are discarded. If you were logging out or shutting down, do that again too.",
   "history.unsavedRetrying": "Saving again. You can discard once this finishes.",
   "history.unsavedReprocessing": "Entries being transcribed again can't be retried or discarded until that finishes.",
   "history.unsavedCopy": "Copy the edited text",
