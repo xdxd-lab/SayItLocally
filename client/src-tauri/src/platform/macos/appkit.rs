@@ -5,10 +5,11 @@
 //! 避免後台執行緒上自動釋放的物件沒人回收。
 
 use objc2::rc::{autoreleasepool, Retained};
-use objc2::runtime::AnyObject;
+use objc2::runtime::{AnyClass, AnyObject, Imp, Sel}; // [自訂] SC-102：AnyClass、Imp、Sel 用於補上結束前的檢查
 use objc2::{class, msg_send, sel}; // [自訂] S33：sel 用於 respondsToSelector
 use objc2_foundation::{NSArray, NSData, NSRect, NSString};
 use std::ffi::{c_char, c_void, CStr};
+use std::sync::OnceLock; // [自訂] SC-102
 use std::time::{Duration, Instant};
 
 /// NSString → Rust String。
@@ -512,6 +513,60 @@ pub fn disable_relaunch_on_login() {
     });
 }
 
+// ─── [自訂] SC-102：系統要求結束時先檢查 ───
+
+/// NSApplicationTerminateReply（NSUInteger）。
+const TERMINATE_CANCEL: usize = 0;
+const TERMINATE_NOW: usize = 1;
+
+static MAY_TERMINATE: OnceLock<Box<dyn Fn() -> bool + Send + Sync>> = OnceLock::new();
+
+/// `applicationShouldTerminate:`。出錯或沒有設定時一律可以結束；panic 不能穿進 AppKit。
+unsafe extern "C-unwind" fn should_terminate(_this: *mut AnyObject, _cmd: Sel, _app: *mut AnyObject) -> usize {
+    let may = std::panic::catch_unwind(|| MAY_TERMINATE.get().map_or(true, |check| check())).unwrap_or(true);
+    if may { TERMINATE_NOW } else { TERMINATE_CANCEL }
+}
+
+/// 類別（含父類別）還沒有這個方法時才補上，不取代既有的。
+fn add_should_terminate(class: &AnyClass) -> bool {
+    let name = sel!(applicationShouldTerminate:);
+    if class.instance_method(name).is_some() {
+        return false;
+    }
+    type Method = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> usize;
+    // Safety：`class` 是已註冊的類別；函式的參數與回傳值和型別字串 `Q@:@` 一致，
+    // 也就是標頭檔宣告的 `- (NSUInteger)applicationShouldTerminate:(id)sender`；函式與字串都是 'static。
+    unsafe {
+        let imp = std::mem::transmute::<Method, Imp>(should_terminate);
+        objc2::ffi::class_addMethod(class as *const AnyClass as *mut AnyClass, name, imp, c"Q@:@".as_ptr()).as_bool()
+    }
+}
+
+/// Dock 的「結束」、登出、重新開機與關機都直接要求系統結束，tao 只在最後收到通知，來不及取消。
+/// 在它的 delegate 補上系統詢問用的方法，由 `may_terminate` 決定。
+///
+/// 必須在主執行緒呼叫，而且在 tao 建好 delegate 之後、事件迴圈開始之前。
+/// 對不上預期的類別就不動並回傳原因，結束流程和沒有補上時相同。
+pub fn ask_before_terminate(may_terminate: impl Fn() -> bool + Send + Sync + 'static) -> Result<(), &'static str> {
+    // Safety：在主執行緒（呼叫方負責）。NSApp 與它的 delegate 若不是空指標就是有效物件。
+    autoreleasepool(|_| unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        let delegate: *mut AnyObject = msg_send![app, delegate];
+        // delegate 是弱參照，重設期間自己留一份。
+        let delegate = Retained::retain(delegate).ok_or("no application delegate")?;
+        if delegate.class().name() != c"TaoAppDelegateParent" {
+            return Err("unexpected application delegate");
+        }
+        if MAY_TERMINATE.set(Box::new(may_terminate)).is_err() || !add_should_terminate(delegate.class()) {
+            return Err("applicationShouldTerminate: is already implemented");
+        }
+        // 重設一次，讓 AppKit 重新查詢 delegate 支援哪些方法。
+        let _: () = msg_send![app, setDelegate: std::ptr::null_mut::<AnyObject>()];
+        let _: () = msg_send![app, setDelegate: &*delegate];
+        Ok(())
+    })
+}
+
 // ─── WKWebView 文字輸入 ───
 
 /// WebKit 的「智慧引號」「智慧破折號」開關在 NSUserDefaults 裡的鍵名（見 WebKit 的 TextCheckerMac.mm）。
@@ -560,6 +615,49 @@ pub fn disable_webkit_smart_substitutions() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 接線要有執行中的 App 才測得到，這裡只確認沒有被拿掉，而且在事件迴圈開始之前。
+    #[test]
+    fn system_quit_requests_go_through_the_same_check() {
+        let main = include_str!("../../main.rs");
+        let hook = main.find("appkit::ask_before_terminate(move || commands::exit_guard::may_exit(&handle))").unwrap();
+        assert!(hook < main.find(".run(|app_handle, event| {").unwrap());
+    }
+
+    #[test]
+    fn terminate_replies_follow_the_check_and_never_block_quitting_on_errors() {
+        use objc2::runtime::{ClassBuilder, NSObject};
+        use objc2::ClassType;
+        use std::sync::atomic::{AtomicU8, Ordering};
+
+        let class = ClassBuilder::new(c"SayItLocallyTestDelegate", NSObject::class()).unwrap().register();
+        assert!(add_should_terminate(class));
+        assert!(!add_should_terminate(class), "an existing method is never replaced");
+        let child = ClassBuilder::new(c"SayItLocallyTestDelegateChild", class).unwrap().register();
+        assert!(!add_should_terminate(child), "an inherited method is never overridden");
+        assert!(NSObject::class().instance_method(sel!(applicationShouldTerminate:)).is_none());
+        let method = class.instance_method(sel!(applicationShouldTerminate:)).unwrap();
+        // 自己、選擇子與一個參數；回傳 NSUInteger
+        assert_eq!((method.arguments_count(), method.return_type().to_str().unwrap()), (3, "Q"));
+
+        let delegate: Retained<AnyObject> = unsafe { msg_send![class, new] };
+        let ask = || -> usize {
+            unsafe { msg_send![&*delegate, applicationShouldTerminate: std::ptr::null_mut::<AnyObject>()] }
+        };
+        assert_eq!(ask(), TERMINATE_NOW, "nothing installed");
+        static MODE: AtomicU8 = AtomicU8::new(0);
+        let installed = MAY_TERMINATE.set(Box::new(|| match MODE.load(Ordering::SeqCst) {
+            0 => true,
+            1 => false,
+            _ => panic!("simulated"),
+        }));
+        assert!(installed.is_ok());
+        assert_eq!(ask(), TERMINATE_NOW);
+        MODE.store(1, Ordering::SeqCst);
+        assert_eq!(ask(), TERMINATE_CANCEL);
+        MODE.store(2, Ordering::SeqCst);
+        assert_eq!(ask(), TERMINATE_NOW);
+    }
 
     #[test]
     fn webkit_smart_substitutions_default_to_off() {

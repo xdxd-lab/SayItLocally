@@ -638,7 +638,7 @@ fn main() {
     let keyboard_hook = KeyboardHookManager::new();
     let context_detector = ContextDetector::new();
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         // 單例項鎖：必須作為第一個外掛註冊。第二次啟動時不新開程序，
         // 而是喚起已有視窗，避免兩個客戶端同時收全域性熱鍵、各插一份文本。
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -1039,7 +1039,16 @@ fn main() {
         // 使用者沒點更新圖示就直接關掉 SayItLocally 時，在這裡把已下載的新版靜默裝掉，
         // 下次開啟即是新版 —— 否則更新完全依賴使用者主動點選，不點的人永遠留在舊版。
         .build(context)
-        .expect("error while building tauri application")
+        .expect("error while building tauri application");
+    // [自訂] SC-102：Dock 的「結束」、登出與關機不送 ExitRequested，另外補上。補不上就維持原樣，由 Exit 那一道寫入。
+    #[cfg(target_os = "macos")]
+    {
+        let handle = app.handle().clone();
+        if let Err(reason) = platform::macos::appkit::ask_before_terminate(move || commands::exit_guard::may_exit(&handle)) {
+            log::warn!("[exit] system quit requests cannot be held back: {reason}");
+        }
+    }
+    app
         .run(|app_handle, event| {
             // macOS：主窗藏起來後點 Dock 圖示，系統發 Reopen，此時把主窗顯示出來。
             #[cfg(target_os = "macos")]
