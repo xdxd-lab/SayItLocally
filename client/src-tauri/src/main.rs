@@ -1059,6 +1059,8 @@ fn main() {
                 // commands::system::install_pending_update_on_exit(app_handle);
                 // [自訂] SC-102：上面攔不到的結束方式，在這裡存還沒存的歷史修改。
                 commands::exit_guard::write_before_exit(app_handle);
+                // [自訂] SC-103：錄音中結束時，把靜音的系統聲音恢復。
+                commands::audio_mute::restore_output_before_exit();
                 // [自訂] SC-62 補充（F10b）：結束前把佇列裡的前端日誌寫完（有上限，不拖住結束）。
                 commands::system::flush_debug_log(commands::system::DEBUG_LOG_FLUSH_TIMEOUT);
             }

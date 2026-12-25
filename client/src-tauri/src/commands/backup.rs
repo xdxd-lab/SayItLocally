@@ -1955,6 +1955,7 @@ pub fn restart_app(app: tauri::AppHandle) {
     crate::commands::system::suppress_exit_install();
     // [自訂] SC-102：這裡不送 RunEvent::Exit。匯入成功後已關閉寫入，不會動到還原後的資料庫。
     super::exit_guard::write_before_exit(&app);
+    super::audio_mute::restore_output_before_exit(); // [自訂] SC-103
     // [自訂] SC-60：restart 會先產生新程序再結束本程序，先放開實例鎖，新程序才能成為主程序。
     crate::instance_lock::release_for_restart();
     // [自訂] SC-62 補充（F10b）：在主執行緒 restart 時 Tauri 不送 RunEvent::Exit，這裡自己先寫完前端日誌。
