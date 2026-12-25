@@ -445,7 +445,7 @@ function HistoryItem({
                       <Tooltip content={t(reprocessing ? 'record.editLocked' : 'record.editText')}>
                         <button
                           type="button"
-                          onClick={() => openHistoryDraft(record.id, text)}
+                          onClick={() => openHistoryDraft(record.id, text, record)}
                           disabled={reprocessing}
                           className="relative top-[0.5px] flex h-7 w-7 items-center justify-center rounded p-1.5 hover:bg-accent disabled:opacity-50"
                           aria-label={t('record.edit')}

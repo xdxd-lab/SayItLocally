@@ -19,7 +19,7 @@ let edits: typeof import('../historyEdits')
 let backup: typeof import('@/services/backup')
 const onSaved = vi.fn<(id: string, patch: unknown) => void>()
 
-const NOTHING: HistoryEditSync = { held: null, saved: [], warned: [], latest: 0, cancels: 0 }
+const NOTHING: HistoryEditSync = { held: null, saved: [], own: [], warned: [], latest: 0, cancels: 0 }
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
 
 /** 載入一次頁面。 */
@@ -49,7 +49,7 @@ const native = () => sent().map(({ id, patch }) => [id, patch.llmText])
 const editedAt = (id: string) => sent().find((edit) => edit.id === id)!.editedAt
 /** 結束 App 時的寫入有結果，原生端通知重新對齊。 */
 async function exitChecked(reply: Partial<HistoryEditSync>) {
-  sync.mockResolvedValueOnce({ ...NOTHING, ...reply })
+  sync.mockResolvedValueOnce({ ...NOTHING, own: (reply.saved ?? []).map(([id]) => id), ...reply })
   const [event, handler] = listen.mock.lastCall as [string, () => void]
   expect(event).toBe('history-exit-checked')
   handler()
@@ -321,7 +321,7 @@ describe('原生端剛存好，使用者已經復原', () => {
     await restored(how)
     expect(update).toHaveBeenCalledExactlyOnceWith('a', original())
     expect(onSaved).toHaveBeenCalledExactlyOnceWith('a', original())
-    await exitChecked({ saved: [['a', 1]] })
+    await exitChecked({ saved: [['a', 1]], own: [] }) // 同一份只算一次
     expect(update).toHaveBeenCalledTimes(1)
   })
 
@@ -399,7 +399,200 @@ describe('原生端剛存好，使用者已經復原', () => {
     await flush()
     edits.cancelHistoryDraft('a') // 甲也放棄
     await exitChecked({ saved: [['a', 1]] })
-    expect(update).toHaveBeenCalledTimes(1)
+    expect(update.mock.calls.map(([, patch]) => patch.llmText)).toEqual(['甲', '']) // 存回打開時的文字
+  })
+})
+
+describe('放棄後回到原文，標記也一樣', () => {
+  /** 和 History.tsx 相同，連同記錄一起打開。 */
+  const record = (patch = {}) => ({ ...blank, llmText: '原文', charCount: 2, isEmpty: false, manualEditedAt: null, ...patch })
+  const open = (from = record()) => edits.openHistoryDraft('a', from.llmText || from.asrText, from)
+  const change = (text: string) => edits.changeHistoryDraft('a', text)
+  const listed = () => onSaved.mock.lastCall![1]
+  /** 編輯框目前的文字由結束流程存好，結束因為別筆取消。 */
+  async function savedAtExit() {
+    await flush()
+    const at = editedAt('a')
+    await exitChecked({ saved: [['a', at]], own: ['a'] })
+    return at
+  }
+  const original = { llmText: '原文', charCount: 2, isEmpty: false }
+
+  it('以前就存好的時間不算剛存好：打字又復原不寫回，也不擋匯入', async () => {
+    open()
+    change('甲')
+    await flush()
+    const first = editedAt('a')
+    edits.commitHistoryDraft('a')
+    await flush()
+    await edits.reprocessHistory(record(), async () => recognized('辨識結果'))
+    update.mockClear()
+    sync.mockResolvedValue({ ...NOTHING, saved: [['a', first]] })
+    open(record({ llmText: '辨識結果' }))
+    change('辨識結果又打')
+    await flush()
+    change('辨識結果')
+    await flush()
+    expect(native()).toEqual([])
+    edits.commitHistoryDraft('a')
+    await flush()
+    expect(update).not.toHaveBeenCalled()
+    expect(await edits.settleHistoryEdits()).toBe(true)
+  })
+
+  it('結束時存好半途的字，按 Esc 存回原文；失焦就留下', async () => {
+    open()
+    change('半途')
+    await savedAtExit()
+    expect(edits.getHistoryDraft('a')).toBe('半途')
+    edits.cancelHistoryDraft('a')
+    await flush()
+    expect(update).toHaveBeenCalledExactlyOnceWith('a', { ...original, manualEditedAt: expect.any(Number), keepUnedited: true })
+    expect(listed()).toEqual({ ...original, manualEditedAt: null })
+
+    update.mockClear()
+    open()
+    change('留下')
+    const at = await savedAtExit()
+    edits.commitHistoryDraft('a')
+    await flush()
+    expect(update).not.toHaveBeenCalled()
+    expect(listed()).toMatchObject({ llmText: '留下', manualEditedAt: at })
+    // 失焦就是接受：再打開後按 Esc 只回到這裡
+    open(record({ llmText: '留下', manualEditedAt: at }))
+    change('不要')
+    edits.cancelHistoryDraft('a')
+    await flush()
+    expect(update).not.toHaveBeenCalled()
+  })
+})
+
+describe('放棄後回到原文的其他情況', () => {
+  const record = (patch = {}) => ({ ...blank, llmText: '原文', charCount: 2, isEmpty: false, manualEditedAt: null, ...patch })
+  const texts = () => update.mock.calls.map(([, patch]) => patch.llmText)
+  const savedAtExit = async (reply: Partial<HistoryEditSync> = {}) => {
+    await flush()
+    await exitChecked({ saved: [['a', editedAt('a')]], own: ['a'], ...reply })
+  }
+  const start = (from = record()) => {
+    edits.openHistoryDraft('a', from.llmText || from.asrText, from)
+    edits.changeHistoryDraft('a', '半途')
+  }
+
+  it('第一次沒存進去、第二次才存好：編輯框維持開著，繼續打再按 Esc 仍回到原文', async () => {
+    start()
+    await flush()
+    await exitChecked({ warned: [['a', editedAt('a')]] })
+    edits.changeHistoryDraft('a', '半途又打')
+    await savedAtExit()
+    expect(edits.getHistoryDraft('a')).toBe('半途又打')
+    expect(edits.getUnsavedHistoryEdits()).toEqual([])
+    edits.changeHistoryDraft('a', '還在打')
+    edits.cancelHistoryDraft('a')
+    await flush()
+    expect(texts()).toEqual(['原文'])
+  })
+
+  it('送出過而沒存進去的，結束時存好就關掉編輯框，之後以它為準', async () => {
+    update.mockRejectedValueOnce(new Error('disk full'))
+    start()
+    edits.commitHistoryDraft('a')
+    await savedAtExit()
+    expect(edits.getHistoryDraft('a')).toBeUndefined()
+    edits.openHistoryDraft('a', '半途', record({ llmText: '半途', manualEditedAt: 1 }))
+    edits.changeHistoryDraft('a', '不要')
+    await savedAtExit()
+    edits.cancelHistoryDraft('a')
+    await flush()
+    expect(update).toHaveBeenLastCalledWith('a', { llmText: '半途', charCount: 2, isEmpty: false, manualEditedAt: expect.any(Number) })
+  })
+
+  it('原本就編輯過的，存回後仍標已編輯', async () => {
+    start(record({ manualEditedAt: 1 }))
+    await savedAtExit()
+    edits.cancelHistoryDraft('a')
+    await flush()
+    expect(onSaved.mock.lastCall![1]).toEqual({ llmText: '原文', charCount: 2, isEmpty: false, manualEditedAt: expect.any(Number) })
+  })
+
+  it('畫面上顯示的是辨識原文時，存回記錄本來的樣子', async () => {
+    start(record({ llmText: '', asrText: '辨識原文', charCount: 4 }))
+    await savedAtExit()
+    edits.cancelHistoryDraft('a')
+    await flush()
+    expect(update.mock.lastCall![1]).toMatchObject({ llmText: '', charCount: 4, isEmpty: false, keepUnedited: true })
+  })
+
+  it('存回失敗列入提醒；捨棄後再試一次，存好才消失', async () => {
+    start()
+    await savedAtExit()
+    update.mockRejectedValueOnce(new Error('disk full'))
+    edits.cancelHistoryDraft('a')
+    await flush()
+    expect(edits.getUnsavedHistoryEdits()).toEqual([{ text: '原文', status: 'failed', locked: false }])
+    edits.discardHistoryEdits(['a'])
+    await flush()
+    expect(edits.getUnsavedHistoryEdits()).toEqual([])
+    expect(texts()).toEqual(['原文', '原文'])
+  })
+
+  it('存好的就是原文時，按 Esc 不必再寫', async () => {
+    start()
+    await savedAtExit()
+    edits.changeHistoryDraft('a', '原文')
+    await savedAtExit()
+    edits.cancelHistoryDraft('a')
+    await flush()
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('送出過又接著打，結束時存好：編輯框維持開著', async () => {
+    update.mockRejectedValueOnce(new Error('disk full'))
+    start()
+    edits.commitHistoryDraft('a')
+    await flush()
+    edits.changeHistoryDraft('a', '接著打')
+    await savedAtExit()
+    expect(edits.getHistoryDraft('a')).toBe('接著打')
+    edits.cancelHistoryDraft('a')
+    await flush()
+    expect(texts()).toEqual(['半途', '原文'])
+  })
+
+  it('放棄後又打開，看到的是剛存好的半途的字：換回原文', async () => {
+    start()
+    await flush()
+    const saved: [string, number][] = [['a', editedAt('a')]]
+    edits.cancelHistoryDraft('a')
+    edits.openHistoryDraft('a', '半途', record({ llmText: '半途', manualEditedAt: 1 })) // 列表比通知早更新
+    await exitChecked({ saved, own: ['a'] })
+    expect(edits.getHistoryDraft('a')).toBe('原文')
+    edits.commitHistoryDraft('a')
+    await flush()
+    expect(texts()).toEqual(['原文'])
+  })
+
+  it('送出的還在寫入時打開又復原，不算已經存好：寫入失敗後放棄，仍回到原文', async () => {
+    start()
+    await savedAtExit()
+    edits.changeHistoryDraft('a', '送出')
+    const write = heldCall(update)
+    edits.commitHistoryDraft('a')
+    await flush()
+    edits.openHistoryDraft('a', '半途')
+    edits.changeHistoryDraft('a', '送出又打')
+    edits.changeHistoryDraft('a', '送出')
+    edits.commitHistoryDraft('a')
+    write.fail()
+    await flush()
+    edits.cancelHistoryDraft('a')
+    await flush()
+    expect(texts()).toEqual(['送出', '原文'])
+  })
+
+  it('打開編輯框時把整筆記錄交進來，才知道原本有沒有標記', () => {
+    const source: string = readFileSync('src/components/history/HistoryRecordList.tsx', 'utf8')
+    expect(source).toContain('openHistoryDraft(record.id, text, record)')
   })
 })
 

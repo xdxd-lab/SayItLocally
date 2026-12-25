@@ -522,6 +522,10 @@ impl Storage {
                 prev.insert(k.clone(), v.clone());
             }
         }
+        // [自訂] SC-102：改回沒編輯過的原文。送來的時間只用來分新舊，不標「已編輯」。
+        if prev.remove("keepUnedited").is_some() {
+            prev.insert("manualEditedAt".into(), Value::Null);
+        }
 
         let next = Value::Object(prev.clone());
         let timestamp = prev.get("timestamp").and_then(|v| v.as_i64()).unwrap_or(0);

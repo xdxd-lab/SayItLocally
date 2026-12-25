@@ -47,8 +47,9 @@ impl HeldEdit {
 pub struct Synced {
     /// 頁面重新載入後第一次同步：這次交來的沒有採用，先接手原本留著的。
     held: Option<Vec<HeldEdit>>,
-    /// 交來的各筆目前存到哪個時間，以及結束時自己存好、還沒回報過的。
+    /// 交來的各筆與 `own` 目前存到哪個時間。`own` 是結束時自己存好、還沒回報過的。
     saved: Vec<Version>,
+    own: Vec<String>,
     /// 其中提醒過的，以及提醒的是哪一份。同一份再結束一次就會捨棄。
     warned: Vec<Version>,
     /// 用過的最晚編輯時間。
@@ -108,12 +109,13 @@ impl ExitGuard {
         }
         held.warned.retain(|(id, _)| edits.iter().any(|edit| edit.id == *id));
         held.edits = edits;
-        Ok(Synced { held: None, saved: saved.into_iter().collect(), warned: held.warned.clone(), latest, cancels: held.cancels })
+        Ok(Synced { held: None, saved: saved.into_iter().collect(), own: own.into_iter().collect(), warned: held.warned.clone(), latest, cancels: held.cancels })
     }
 
-    /// 這一筆已經存到 `at`：同時或更早的文字都不再需要。
-    fn saved(&self, id: &str, at: i64) {
+    /// 這一筆已經存到 `at`：同時或更早的文字都不再需要。`own` 是結束時自己存的，要一起記下才不會漏報。
+    fn saved(&self, id: &str, at: i64, own: bool) {
         let mut held = self.held();
+        held.unreported.extend(own.then(|| id.to_owned()));
         held.edits.retain(|edit| edit.id != id || edit.edited_at > at);
         held.warned.retain(|(other, warned)| other != id || *warned > at); // 否則之後新打的字會被當成沒存入
         let last = held.saved.entry(id.to_owned()).or_insert(at);
@@ -125,6 +127,7 @@ impl ExitGuard {
         if patch.get("llmText").is_none() {
             return;
         }
+        self.held().unreported.remove(id); // 資料庫裡已經是前端自己寫的
         let edited_at = patch.get("manualEditedAt").and_then(Value::as_i64);
         let replaced = || {
             let held = self.held();
@@ -132,7 +135,7 @@ impl ExitGuard {
             Some(edit.edited_at)
         };
         if let Some(at) = edited_at.or_else(replaced) {
-            self.saved(id, at);
+            self.saved(id, at, false);
         }
     }
 
@@ -207,8 +210,7 @@ fn write_within(
         let mut any = false;
         for edit in edits {
             if edit.patch.as_ref().is_some_and(|patch| live() && save(&edit.id, patch, &live)) {
-                owner.saved(&edit.id, edit.edited_at);
-                owner.held().unreported.insert(edit.id);
+                owner.saved(&edit.id, edit.edited_at, true);
                 any = true;
             }
         }
@@ -580,8 +582,13 @@ mod tests {
         sync(&guard, vec![edit("a", "新", 5), blocked()]);
         assert!(!guard.ask(QUIET, saves(&guard, &db, WRITE_LIMIT)));
         // 前端已經復原成原文，不再交來
-        assert_eq!(sync(&guard, vec![blocked()]).saved, [version("a", 5)]);
-        assert_eq!(sync(&guard, vec![blocked()]).saved, [], "reported once");
+        let reply = sync(&guard, vec![blocked()]);
+        assert_eq!((reply.saved, reply.own), (vec![version("a", 5)], vec!["a".to_owned()]));
+        let reply = sync(&guard, vec![blocked()]);
+        assert_eq!((reply.saved, reply.own), (vec![], vec![]), "reported once");
+        // 之後再交來，仍會說存到哪裡，但不是剛存的
+        let reply = sync(&guard, vec![edit("a", "又打", 6), blocked()]);
+        assert_eq!((reply.saved, reply.own), (vec![version("a", 5)], vec![]));
         // 復原的文字比較新，存得進去
         assert!(!guard.refuses("a", &patch("原文", 7)));
         // 前端自己存好的不必回報；重新載入的頁面會重讀資料庫
@@ -591,6 +598,36 @@ mod tests {
         guard.ask(Duration::ZERO, saves(&guard, &db, WRITE_LIMIT));
         guard.sync("reloaded".into(), vec![], || false).unwrap();
         assert_eq!(guard.sync("reloaded".into(), vec![], || false).unwrap().saved, []);
+    }
+
+    #[test]
+    fn a_text_saved_at_exit_is_not_reported_once_the_page_wrote_its_own() {
+        for (written, told) in [(patch("再改", 7), false), (recognized("text"), false), (json!({ "audioFilePath": "x" }), true)] {
+            let (guard, db) = (guard(), storage(&["a"]));
+            let blocked = HeldEdit { patch: None, ..edit("b", "存不進去", 6) };
+            sync(&guard, vec![edit("a", "新", 5), blocked]);
+            assert!(!guard.ask(QUIET, saves(&guard, &db, WRITE_LIMIT)));
+            guard.written("a", &written);
+            assert_eq!(!sync(&guard, vec![edit("a", "又打", 8)]).own.is_empty(), told, "{written}");
+        }
+    }
+
+    #[test]
+    fn going_back_to_the_original_text_is_ordered_but_not_marked_as_edited() {
+        let (guard, db) = (guard(), storage(&["a"]));
+        db.history_update("a", &patch("半途", 5)).unwrap();
+        let mut original = edit("a", "原文", 6);
+        original.patch.as_mut().unwrap()["keepUnedited"] = true.into();
+        guard.saved("a", 7, false);
+        assert!(guard.refuses("a", original.patch.as_ref().unwrap()), "still older than what was saved");
+        original.edited_at = 8;
+        original.patch.as_mut().unwrap()["manualEditedAt"] = 8.into();
+        sync(&guard, vec![original]);
+        assert!(guard.check(saves(&guard, &db, WRITE_LIMIT)));
+        let record = db.history_list(None, false, None, None).remove(0);
+        assert_eq!((&record["llmText"], &record["manualEditedAt"]), (&json!("原文"), &Value::Null));
+        assert!(record.get("keepUnedited").is_none(), "only an instruction, never stored");
+        assert!(guard.refuses("a", &patch("舊", 7)));
     }
 
     #[test]
