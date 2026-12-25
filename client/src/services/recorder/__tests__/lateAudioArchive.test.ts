@@ -82,6 +82,20 @@ describe('錄音比歷史記錄晚存好', () => {
     expect(onAttached).not.toHaveBeenCalled()
   })
 
+  it('歷史暫停修改：等重新開放後補上路徑，不刪檔', async () => {
+    await writtenBeforeAudio()
+    mocks.update.mockRejectedValueOnce('HISTORY_CLOSED').mockRejectedValueOnce('HISTORY_CLOSED')
+    finishSaving()
+    await settle()
+    expect(onAttached).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(mocks.update).toHaveBeenCalledTimes(3)
+    expect(onAttached).toHaveBeenCalledWith(1)
+    expect(mocks.deleteAudio).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(mocks.update).toHaveBeenCalledTimes(3)
+  })
+
   it('資料庫的其他錯誤：保留錄音', async () => {
     await writtenBeforeAudio()
     mocks.update.mockRejectedValue('database is locked')

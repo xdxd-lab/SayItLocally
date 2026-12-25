@@ -94,8 +94,9 @@ export default function App() {
       <TitleBar />
       <div className="flex flex-1 overflow-hidden">
         <Sidebar />
+        <div className="flex min-w-0 flex-1 flex-col">
+        <UnsavedHistoryEdits />
         <main className="custom-scrollbar flex-1 overflow-y-auto bg-background p-8">
-          <UnsavedHistoryEdits />
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/history" element={<History />} />
@@ -109,6 +110,7 @@ export default function App() {
             <Route path="/about" element={<About />} />
           </Routes>
         </main>
+        </div>
       </div>
       {showWelcome && <WelcomeGuide onComplete={handleWelcomeComplete} />}
       {/* [自訂] 更新已註解停用：<UpdateDialog /> */}

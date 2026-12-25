@@ -638,7 +638,7 @@ fn main() {
     let keyboard_hook = KeyboardHookManager::new();
     let context_detector = ContextDetector::new();
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         // 單例項鎖：必須作為第一個外掛註冊。第二次啟動時不新開程序，
         // 而是喚起已有視窗，避免兩個客戶端同時收全域性熱鍵、各插一份文本。
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -865,6 +865,7 @@ fn main() {
             commands::storage::history_retained_counts, // [自訂] S61
             commands::storage::history_clear_retained,
             commands::storage::history_set_favorite,
+            commands::exit_guard::sync_history_edits, // [自訂] SC-102
             // Window
             commands::window::present_overlay,
             commands::window::show_overlay,
@@ -1038,7 +1039,16 @@ fn main() {
         // 使用者沒點更新圖示就直接關掉 SayItLocally 時，在這裡把已下載的新版靜默裝掉，
         // 下次開啟即是新版 —— 否則更新完全依賴使用者主動點選，不點的人永遠留在舊版。
         .build(context)
-        .expect("error while building tauri application")
+        .expect("error while building tauri application");
+    // [自訂] SC-102：Dock 的「結束」、登出與關機不送 ExitRequested，另外補上。補不上就維持原樣，由 Exit 那一道寫入。
+    #[cfg(target_os = "macos")]
+    {
+        let handle = app.handle().clone();
+        if let Err(reason) = platform::macos::appkit::ask_before_terminate(move || commands::exit_guard::may_exit(&handle)) {
+            log::warn!("[exit] system quit requests cannot be held back: {reason}");
+        }
+    }
+    app
         .run(|app_handle, event| {
             // macOS：主窗藏起來後點 Dock 圖示，系統發 Reopen，此時把主窗顯示出來。
             #[cfg(target_os = "macos")]
@@ -1047,10 +1057,19 @@ fn main() {
                     window::show_main_window(&w);
                 }
             }
+            // [自訂] SC-102：有歷史修改存不進去時，先取消這次結束並提醒。重開不能取消。
+            if let tauri::RunEvent::ExitRequested { code, api, .. } = &event {
+                if *code != Some(tauri::RESTART_EXIT_CODE) && !commands::exit_guard::may_exit(app_handle) {
+                    api.prevent_exit();
+                }
+            }
             if let tauri::RunEvent::Exit = event {
                 // [自訂] 結束時自動安裝更新已註解停用：
                 // commands::system::install_pending_update_on_exit(app_handle);
-                let _ = app_handle;
+                // [自訂] SC-102：上面攔不到的結束方式，在這裡存還沒存的歷史修改。
+                commands::exit_guard::write_before_exit(app_handle);
+                // [自訂] SC-103：錄音中結束時，把靜音的系統聲音恢復。
+                commands::audio_mute::restore_output_before_exit();
                 // [自訂] SC-62 補充（F10b）：結束前把佇列裡的前端日誌寫完（有上限，不拖住結束）。
                 commands::system::flush_debug_log(commands::system::DEBUG_LOG_FLUSH_TIMEOUT);
             }

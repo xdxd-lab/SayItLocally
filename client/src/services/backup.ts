@@ -10,6 +10,7 @@ import { open } from '@tauri-apps/plugin-dialog'
 import type { PromptPreset } from './store'
 import type { TextReplacementRule } from './textReplacement'
 import { t } from '@/i18n'
+import { resumeHistoryEdits, settleHistoryEdits } from '@/stores/historyEdits'
 
 export function describeBackupTransferError(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error)
@@ -174,12 +175,17 @@ export async function runImport(
   inPath: string,
   expectedImportToken?: string,
 ): Promise<ConfigImportResult | null> {
-  if (kind === 'config') {
-    if (!expectedImportToken) throw new Error(t('configTransfer.missingConfirmation'))
-    return invoke<ConfigImportResult>('import_config', { inPath, expectedImportToken })
+  if (kind === 'config' && !expectedImportToken) throw new Error(t('configTransfer.missingConfirmation'))
+  // [自訂] SC-102：匯入完會重開，還沒存的歷史修改要先處理。成功後維持停止編輯，直到重開。
+  if (!(await settleHistoryEdits())) throw new Error(t('backup.unsavedHistoryEdits'))
+  try {
+    if (kind === 'config') return await invoke<ConfigImportResult>('import_config', { inPath, expectedImportToken })
+    await invoke('import_full', { inPath })
+    return null
+  } catch (error) {
+    resumeHistoryEdits()
+    throw error
   }
-  await invoke('import_full', { inPath })
-  return null
 }
 
 /** 重啟應用（Tauri 內建 app.restart()）。 */

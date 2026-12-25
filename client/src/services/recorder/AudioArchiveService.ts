@@ -1,3 +1,4 @@
+import { retryWhileHistoryClosed } from '@/lib/historyText'
 import * as bridge from '../bridge'
 import { addRuntimeEvent } from '../debugLog'
 import { saveRecordingAudio } from '../audioFileService'
@@ -14,6 +15,10 @@ const AUDIO_ARCHIVE_WAIT_MS = 30_000
 
 /** [自訂] 與 Rust commands/storage.rs 的 history_update 一致：要更新的記錄不存在。 */
 const HISTORY_RECORD_NOT_FOUND = 'HISTORY_RECORD_NOT_FOUND'
+
+/** 補上錄音路徑。還原成功後會一直等到重開，所以不會連到還原後的記錄。 */
+const linkRecording = (recordId: string, audioFilePath: string) =>
+  retryWhileHistoryClosed(() => updateHistoryRecord(recordId, { audioFilePath }))
 
 /**
  * 一次錄音的音訊存檔。
@@ -144,7 +149,7 @@ export class AudioArchiveService {
           return
         }
         try {
-          await updateHistoryRecord(archive.recordId, { audioFilePath: latePath })
+          await linkRecording(archive.recordId, latePath)
           void bridge.emit('history-updated')
           addRuntimeEvent('info', 'recorder', 'Attached late audio archive to its history record', {
             recordId: archive.recordId,

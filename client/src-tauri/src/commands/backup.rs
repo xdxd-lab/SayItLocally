@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::storage::Storage;
+use super::exit_guard::GUARD;
 
 mod history_conversion;
 
@@ -1760,7 +1761,14 @@ fn apply_config_import(
 #[tauri::command]
 pub async fn import_full(in_path: String, app: AppHandle) -> Result<(), String> {
     // [自訂] 錄音檔鎖及匯入 I/O 都在阻塞工作執行緒。
-    tokio::task::spawn_blocking(move || apply_full_backup(app.state::<Storage>().inner(), &in_path))
+    tokio::task::spawn_blocking(move || {
+        let storage = app.state::<Storage>();
+        let gate = storage.close_history(); // [自訂] SC-102：失敗才重新開放，成功後關到重開
+        GUARD.forget_all();
+        apply_full_backup(storage.inner(), &in_path)?;
+        std::mem::forget(gate);
+        Ok(())
+    })
         .await.map_err(|e| e.to_string())?
 }
 
@@ -1945,6 +1953,9 @@ pub fn restart_app(app: tauri::AppHandle) {
     // 這次退出的意圖是"重啟回同一個版本"，不是更新。若讓退出兜底安裝跑起來，
     // 重啟拉起來的會是正在被安裝程式覆蓋的 exe。
     crate::commands::system::suppress_exit_install();
+    // [自訂] SC-102：這裡不送 RunEvent::Exit。匯入成功後已關閉寫入，不會動到還原後的資料庫。
+    super::exit_guard::write_before_exit(&app);
+    super::audio_mute::restore_output_before_exit(); // [自訂] SC-103
     // [自訂] SC-60：restart 會先產生新程序再結束本程序，先放開實例鎖，新程序才能成為主程序。
     crate::instance_lock::release_for_restart();
     // [自訂] SC-62 補充（F10b）：在主執行緒 restart 時 Tauri 不送 RunEvent::Exit，這裡自己先寫完前端日誌。

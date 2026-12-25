@@ -45,7 +45,7 @@ fn current_ai_enabled(storage: &Storage) -> bool {
     storage.get("aiEnabled", None).as_bool().unwrap_or(false) // [自訂] 預設關閉
 }
 
-fn show_main(app: &AppHandle) {
+pub(super) fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         crate::window::show_main_window(&window);
     }
@@ -216,6 +216,8 @@ pub fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 const APP_MENU_ABOUT: &str = "app-about";
 #[cfg(target_os = "macos")]
 const APP_MENU_SETTINGS: &str = "app-settings";
+#[cfg(target_os = "macos")]
+const APP_MENU_QUIT: &str = "app-quit";
 
 /// macOS 螢幕頂部選單欄裡本程式的選單（SayItLocally / 編輯 / 視窗），文字跟隨介面語言。
 ///
@@ -304,6 +306,10 @@ fn build_macos_app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<taur
     let settings = MenuItemBuilder::with_id(APP_MENU_SETTINGS, l.settings)
         .accelerator("CmdOrCtrl+,")
         .build(app)?;
+    // [自訂] SC-102：系統自帶的「結束」直接走 terminate:，來不及處理還沒存的歷史修改。
+    let quit = MenuItemBuilder::with_id(APP_MENU_QUIT, l.quit)
+        .accelerator("CmdOrCtrl+Q")
+        .build(app)?;
     let app_menu = SubmenuBuilder::new(app, "SayItLocally")
         .item(&about)
         .separator()
@@ -315,7 +321,7 @@ fn build_macos_app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<taur
         .item(&PredefinedMenuItem::hide_others(app, Some(l.hide_others))?)
         .item(&PredefinedMenuItem::show_all(app, Some(l.show_all))?)
         .separator()
-        .item(&PredefinedMenuItem::quit(app, Some(l.quit))?)
+        .item(&quit)
         .build()?;
     let edit_menu = SubmenuBuilder::new(app, l.edit)
         .item(&PredefinedMenuItem::undo(app, Some(l.undo))?)
@@ -337,7 +343,7 @@ fn build_macos_app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<taur
         .build()
 }
 
-/// 裝上 macOS 應用選單，並處理「關於」「設定…」兩項（其餘是系統自帶的標準項）。
+/// 裝上 macOS 應用選單，並處理「關於」「設定…」「結束」三項（其餘是系統自帶的標準項）。
 #[cfg(target_os = "macos")]
 pub fn install_macos_app_menu(app: &AppHandle) -> tauri::Result<()> {
     app.set_menu(build_macos_app_menu(app)?)?;
@@ -345,6 +351,7 @@ pub fn install_macos_app_menu(app: &AppHandle) -> tauri::Result<()> {
         let page_event = match event.id().as_ref() {
             APP_MENU_ABOUT => "open-about",
             APP_MENU_SETTINGS => "open-settings",
+            APP_MENU_QUIT => return app.exit(0),
             _ => return,
         };
         show_main(app);

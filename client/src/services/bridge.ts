@@ -339,6 +339,28 @@ export function historyDelete(id: string) {
   return invoke('history_delete', { id })
 }
 
+/** 記錄編號與編輯時間，分辨是哪一份修改。 */
+export type HistoryEditVersion = [id: string, editedAt: number]
+
+/** [自訂] SC-102：還沒存入的歷史修改，交給原生端在結束 App 時寫入。只放記憶體。 */
+export interface HeldHistoryEdit {
+  id: string
+  editedAt: number
+  patch: { llmText: string; charCount: number; isEmpty: boolean; manualEditedAt: number }
+}
+
+/** 欄位說明見 Rust commands/exit_guard.rs 的 Synced。 */
+export interface HistoryEditSync {
+  held: HeldHistoryEdit[] | null
+  warned: HistoryEditVersion[]
+  latest: number
+  cancels: number
+}
+
+export function syncHistoryEdits(page: string, edits: HeldHistoryEdit[]) {
+  return invoke<HistoryEditSync>('sync_history_edits', { page, edits })
+}
+
 // [自訂] S61：查詢與清除舊歷史時也涵蓋本機孤立的錄音。
 export function historyRetainedCounts() {
   return invoke<[number, number]>('history_retained_counts')

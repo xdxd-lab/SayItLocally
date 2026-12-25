@@ -168,6 +168,26 @@ pub fn restore_system_output() -> Result<bool, String> {
     }
 }
 
+/// [自訂] SC-103：結束前最多等這麼久，音訊系統沒有回應也不能拖住結束。
+const EXIT_RESTORE_LIMIT: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// [自訂] SC-103：結束或重開前恢復系統聲音。沒有靜音過就不動作。
+pub fn restore_output_before_exit() {
+    if !finishes_within(EXIT_RESTORE_LIMIT, || drop(restore_system_output())) {
+        log::warn!("[audio_mute] output was not restored before exit");
+    }
+}
+
+/// 在另一條執行緒執行。逾時、出錯或執行緒開不起來都回傳 false。
+fn finishes_within(limit: std::time::Duration, job: impl FnOnce() + Send + 'static) -> bool {
+    let (done, finished) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new().spawn(move || {
+        job();
+        let _ = done.send(());
+    });
+    spawned.is_ok() && finished.recv_timeout(limit).is_ok()
+}
+
 // ─────────────────────────────────────────────────────────────────────────
 // 麥克風靜音狀態查詢
 // ─────────────────────────────────────────────────────────────────────────
@@ -609,6 +629,32 @@ fn query_mic_mute_macos(label: Option<&str>) -> MicMuteState {
 #[cfg(test)]
 mod tests {
     use super::{fourcc_text, is_virtual_enumerator, is_virtual_transport, normalize_mic_label};
+
+    /// 接線要有執行中的 App 才測得到，這裡只確認兩條路徑都有，而且排在歷史寫入之後。
+    #[test]
+    fn both_ways_out_restore_the_output_after_the_history_is_written() {
+        let main = include_str!("../main.rs");
+        let exit = &main[main.find("RunEvent::Exit = event").unwrap()..];
+        let backup = include_str!("backup.rs");
+        let restart = &backup[backup.find("pub fn restart_app(").unwrap()..];
+        for path in [&exit[..exit.find("flush_debug_log(").unwrap()], &restart[..restart.find("app.restart()").unwrap()]] {
+            assert!(path.find("write_before_exit(").unwrap() < path.find("audio_mute::restore_output_before_exit()").unwrap());
+        }
+    }
+
+    #[test]
+    fn restoring_the_output_never_holds_up_the_exit() {
+        use std::time::{Duration, Instant};
+        assert!(super::finishes_within(Duration::from_secs(5), || {}));
+        assert!(!super::finishes_within(Duration::from_secs(5), || panic!("simulated")));
+        // 音訊系統一直沒有回應
+        let (release, stuck) = std::sync::mpsc::channel::<()>();
+        let started = Instant::now();
+        assert!(!super::finishes_within(Duration::from_millis(50), move || drop(stuck.recv())));
+        assert!(started.elapsed() < Duration::from_secs(3));
+        drop(release);
+        assert!(super::EXIT_RESTORE_LIMIT <= Duration::from_secs(1));
+    }
 
     #[test]
     fn device_queries_run_off_the_calling_thread() {

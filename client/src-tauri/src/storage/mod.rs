@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::borrow::Cow;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub(crate) mod recovery;
@@ -63,7 +63,11 @@ pub struct Storage {
     volatile: bool,
     // [自訂] SC-56：本次啟動經過任何復原模式（含換新磁碟庫）。
     recovered: bool,
+    history_gate: Arc<()>, // [自訂] SC-102：見 close_history
 }
+
+/// [自訂] SC-102：歷史已停止修改。不能和「記錄不存在」混用，那個代碼會讓前端刪掉晚到的錄音。
+pub(crate) const HISTORY_CLOSED_ERROR: &str = "HISTORY_CLOSED";
 
 /// [自訂] SC-55：記憶體庫不接受還原與匯入，前端依此碼顯示說明。
 pub(crate) const VOLATILE_STORAGE_ERROR: &str = "BACKUP_VOLATILE_STORAGE";
@@ -157,7 +161,7 @@ impl Storage {
             }
         }
         db.busy_timeout(Duration::from_secs(5))?;
-        Ok(Self { db: Mutex::new(db), recovery_lease: None, volatile: !disk, recovered: false })
+        Ok(Self { db: Mutex::new(db), recovery_lease: None, volatile: !disk, recovered: false, history_gate: Arc::default() })
     }
 
     fn initialize_schema(db: &mut Connection) -> SqlResult<()> {
@@ -462,7 +466,45 @@ impl Storage {
 
     pub fn history_update(&self, id: &str, patch: &Value) -> SqlResult<()> {
         let db = self.conn();
+        // [自訂] SC-102：拿到資料庫後才看，等鎖期間開始的還原也擋得住。
+        if self.history_is_closed() {
+            return Err(rusqlite::Error::InvalidParameterName(HISTORY_CLOSED_ERROR.into()));
+        }
+        self.history_update_on(&db, id, patch)
+    }
 
+    /// [自訂] SC-102：結束 App 時把修改放在同一個交易存入，回傳有沒有全部處理好；沒有就一筆都不存。
+    /// 提交前才問 `may_commit`，作廢後不會再寫。記錄已刪除就不必存，也不會復活。
+    pub(crate) fn history_save_all(&self, edits: &[(&str, &Value)], may_commit: impl Fn() -> bool) -> SqlResult<bool> {
+        let mut db = self.conn();
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for (id, patch) in edits {
+            match self.history_update_on(&tx, id, patch) {
+                Err(rusqlite::Error::QueryReturnedNoRows) => {}
+                result => result?,
+            }
+            // 磁碟寫滿之類的錯誤會自動復原整個交易，更新統計又不回報錯誤；再寫下去會各自存入
+            if tx.is_autocommit() {
+                return Ok(false);
+            }
+        }
+        if self.history_is_closed() || !may_commit() {
+            return Ok(false);
+        }
+        tx.commit()?;
+        Ok(true)
+    }
+
+    /// [自訂] SC-102：回傳值還在時不接受歷史修改。還原失敗或 panic 會放開，成功就一直留著。
+    pub(crate) fn close_history(&self) -> Arc<()> {
+        self.history_gate.clone()
+    }
+
+    pub(crate) fn history_is_closed(&self) -> bool {
+        Arc::strong_count(&self.history_gate) > 1
+    }
+
+    fn history_update_on(&self, db: &Connection, id: &str, patch: &Value) -> SqlResult<()> {
         // [自訂] 讀不到或記錄不存在都要回報，不能讓前端以為修改已經存好。
         let raw_json: String = db.query_row(
             "SELECT raw_json FROM history_records WHERE id = ?1",
@@ -497,7 +539,7 @@ impl Storage {
         )?;
 
         // Update stats: subtract old, add new
-        self.update_stats_replacement(&db, prev_chars, prev_dur, char_count, duration_sec);
+        self.update_stats_replacement(db, prev_chars, prev_dur, char_count, duration_sec);
         Ok(())
     }
 
