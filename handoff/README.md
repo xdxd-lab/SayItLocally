@@ -2,7 +2,7 @@
 
 只記錄現況。操作規則與驗證指令見 [代理指南](../AGENTS.md)，安全決定與歷次掃描見 [安全與隱私強化紀錄](../security/README.md)。與程式或 Git 紀錄衝突時，以程式與 Git 為準。舊版內容可由 Git 歷史查閱。
 
-最後更新：2026-12-24
+最後更新：2026-12-25
 
 ## 1. 專案目標
 
@@ -35,8 +35,9 @@
 - 雲端 [run 51468957887](https://github.com/xdxd-lab/SayItLocally/actions/runs/51468957887) 在 `602724e`（內容與合併後的 `1d1e280` 相同）以 Apple 晶片（macos-15，arm64）runner 通過：安裝相依套件、建置前端、簡體掃描與內附音檔辨識都成功；Rust 641 通過、0 失敗、9 忽略，Vitest 848 通過、17 項失敗（當時的既有失敗，之後已修正）。辨識使用 CPU。沒有打包 `.app`。
 - 2026-12-25 新增本機即時字幕（預設關閉）並關閉 Ollama 的思考，見 [SC-91](../security/scan-log.md#sc-91-ollama-請求關閉思考) 與 [SC-92](../security/scan-log.md#sc-92-本機即時字幕)。字幕的真實模型測試 `captions_with_a_real_model` 預設忽略，執行方式寫在測試的註解。
 - 2026-12-25 新增錄音保存提示與一次刪除所有錄音，見 [SC-93](../security/scan-log.md#sc-93-錄音保存提示與刪除所有錄音)。
-- 2026-12-25 移除沒有入口的匯出指令、更新 `semver`、補送模型載入期間的聲音，並補強圖示對比，見 [SC-94](../security/scan-log.md#sc-94-移除沒有入口的匯出指令) 到 [SC-97](../security/scan-log.md#sc-97-圖示對比)。覆核後修正載入期間放開、取消與時長，見 [SC-98](../security/scan-log.md#sc-98-載入期間放開取消與時長)。長錄音處理超過 2 分鐘後 Esc 失效的問題也已修正，見 [SC-99](../security/scan-log.md#sc-99-處理超過-2-分鐘後-esc-仍可取消)。載入期間的靜音、提示與麥克風錯誤見 [SC-100](../security/scan-log.md#sc-100-載入期間的靜音提示與麥克風錯誤)。
-- 測試基準（本機）：Rust 679 通過、0 失敗、10 忽略，另排除 1 項。Vitest 1253 項全數通過，lint 沒有錯誤或警告。原本的 17 項失敗都是測試過時，已改為驗證本 fork 的行為，見 [SC-90](../security/scan-log.md#sc-90-歷史修改的保留與晚到的錄音)。
+- 2026-12-25 移除沒有入口的匯出指令、更新 `semver`、補送模型載入期間的聲音，並補強圖示對比，見 [SC-94](../security/scan-log.md#sc-94-移除沒有入口的匯出指令) 到 [SC-97](../security/scan-log.md#sc-97-圖示對比)。覆核後修正載入期間放開、取消與時長，見 [SC-98](../security/scan-log.md#sc-98-載入期間放開取消與時長)。長錄音處理超過 2 分鐘後 Esc 失效的問題也已修正，見 [SC-99](../security/scan-log.md#sc-99-處理超過-2-分鐘後-esc-仍可取消)。載入期間的靜音、提示與麥克風錯誤見 [SC-100](../security/scan-log.md#sc-100-載入期間的靜音提示與麥克風錯誤)。以上隨 [PR #51](https://github.com/xdxd-lab/SayItLocally/pull/51) 合併為 `6b37b4c`；雲端 [run 51654512657](https://github.com/xdxd-lab/SayItLocally/actions/runs/51654512657) 在合併前的 `c082846` 通過，Rust 680 項、Vitest 1253 項。
+- 2026-12-25 麥克風開啟途中放開或按 Esc 改為立刻關閉，見 [SC-101](../security/scan-log.md#sc-101-麥克風開啟途中立刻關閉)。
+- 測試基準（本機）：Rust 679 通過、0 失敗、10 忽略，另排除 1 項。Vitest 1277 項全數通過，lint 沒有錯誤或警告。原本的 17 項失敗都是測試過時，已改為驗證本 fork 的行為，見 [SC-90](../security/scan-log.md#sc-90-歷史修改的保留與晚到的錄音)。
 
 ## 4. 未完成事項
 

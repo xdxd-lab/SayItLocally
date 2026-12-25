@@ -1477,12 +1477,11 @@ describe('[自訂] 開始錄音時模型還在載入', () => {
 
     it('開好：立刻關，不收聲音也不等模型，依太短處理', async () => {
       await release()
-      // 開到一半不能關，否則 startCapture 會出錯
-      expect(stopCapture).not.toHaveBeenCalled()
+      // 開到一半也當下就關，不等它開好
+      expect(stopCapture).toHaveBeenCalled()
       expect(overlayNow()).toMatchObject({ state: 'thinking', thinkingNote: 'finishing' })
       vi.mocked(bridge.hideOverlay).mockClear()
       await opened()
-      expect(stopCapture).toHaveBeenCalledTimes(1)
       nothingKept()
       expect(bridge.hideOverlay).toHaveBeenCalled()
       await loaded()
@@ -1556,6 +1555,213 @@ describe('[自訂] 開始錄音時模型還在載入', () => {
       emit('ptt-down')
       await flush()
       expect(orch.getState()).toBe('recording')
+    })
+  })
+
+  describe('開麥途中離開（真的 audio.ts）', () => {
+    interface Mic { live: boolean; device: unknown; answer: () => Promise<void>; deny: () => Promise<void> }
+    let mics: Mic[]
+    let contexts: Array<{ closed: boolean; load: () => void }>
+    let script: { onaudioprocess: null | ((event: unknown) => void) } | null
+    let holdWorklet: boolean
+    let devices: Array<Record<string, string>>
+    const fakeStart = vi.mocked(startCapture).getMockImplementation()!
+    const fakeStop = vi.mocked(stopCapture).getMockImplementation()!
+    const live = () => mics.map((mic) => mic.live)
+
+    beforeEach(async () => {
+      const audio = await vi.importActual<typeof import('../../audio')>('../../audio')
+      vi.mocked(startCapture).mockImplementation(audio.startCapture)
+      vi.mocked(stopCapture).mockImplementation(audio.stopCapture)
+      h.state.data = null
+      mics = []
+      contexts = []
+      script = null
+      holdWorklet = true
+      devices = []
+      vi.stubGlobal('navigator', { mediaDevices: {
+        enumerateDevices: async () => devices,
+        getUserMedia: ({ audio: wanted }: { audio: { deviceId?: { exact: string } } }) => new Promise((resolve, reject) => {
+          const mic: Mic = {
+            live: false,
+            device: wanted.deviceId?.exact,
+            answer: async () => {
+              mic.live = true
+              const track = { label: 'Mic', getSettings: () => ({ deviceId: 'mic' }), stop: () => { mic.live = false } }
+              resolve({ getAudioTracks: () => [track], getTracks: () => [track] })
+              await flush()
+            },
+            deny: async () => { reject(new DOMException('denied', 'NotAllowedError')); await flush() },
+          }
+          mics.push(mic)
+        }),
+      } })
+      vi.stubGlobal('window', { AudioContext: class {
+        state = 'running'
+        sampleRate = 16000
+        destination = {}
+        closed = false
+        load = () => {}
+        audioWorklet = { addModule: () => holdWorklet ? new Promise<void>((resolve) => { this.load = resolve }) : Promise.resolve() }
+        constructor() { contexts.push(this) }
+        createMediaStreamSource = () => ({ connect() {}, disconnect() {} })
+        createScriptProcessor = () => (script = { onaudioprocess: null, ...{ connect() {}, disconnect() {} } })
+        close = async () => { this.closed = true }
+      } })
+      vi.stubGlobal('AudioWorkletNode', class extends EventTarget { port = { onmessage: null }; disconnect() {} })
+      await ready({ muteSystemAudioWhileRecording: true })
+      loading = new Promise((resolve) => { finishLoading = resolve })
+    })
+
+    afterEach(() => {
+      orch.cleanup()
+      vi.mocked(startCapture).mockImplementation(fakeStart)
+      vi.mocked(stopCapture).mockImplementation(fakeStop)
+    })
+
+    async function press() {
+      emit('ptt-down')
+      await flush()
+    }
+    const silent = () => {
+      nothingKept()
+      expect(overlayStates()).not.toContain('error')
+      expect(sounds).toEqual([])
+      expect(contexts.every((ctx) => ctx.closed)).toBe(true)
+    }
+    const leaving: Array<[string, () => void]> = [
+      ['放開', () => emit('ptt-up')],
+      ['Esc', () => pressEsc()],
+      ['關閉服務', () => orch.cleanup()],
+    ]
+
+    it.each(leaving)('AudioWorklet 載入中%s：麥克風當下關閉，可以馬上再錄', async (name, leave) => {
+      await press()
+      await mics[0].answer()
+      expect(live()).toEqual([true])
+      leave()
+      expect(live()).toEqual([false])
+      await flush()
+      silent()
+      emit('ptt-up')
+      holdWorklet = false
+      if (name === '關閉服務') await press() // 服務已斷開，第一次按下只會重新連線
+      await press()
+      expect(mics).toHaveLength(2)
+      await mics[1].answer()
+      contexts[0].load()
+      await loaded()
+      expect(live()).toEqual([false, true])
+      expect(orch.getState()).toBe('recording')
+    })
+
+    it.each(leaving)('詢問權限時%s，之後才同意：一開就關，不做後續設定', async (_name, leave) => {
+      await press()
+      leave()
+      await flush()
+      await mics[0].answer()
+      expect(live()).toEqual([false])
+      expect(contexts).toHaveLength(0)
+      await loaded()
+      silent()
+    })
+
+    it('詢問權限時放開、又按放一次，之後被拒：仍顯示麥克風無法使用', async () => {
+      await press()
+      emit('ptt-up')
+      await flush()
+      await press()
+      emit('ptt-up')
+      await flush()
+      await mics[0].deny()
+      expect(overlayNow()).toMatchObject({ state: 'error', errorMessage: 'recorder.microphoneUnavailable' })
+      expect(mics).toHaveLength(1)
+      nothingKept()
+    })
+
+    it('詢問權限時按 Esc 再錄：回答之後才開下一次，前一次不會關掉它', async () => {
+      holdWorklet = false
+      await press()
+      pressEsc()
+      emit('ptt-up')
+      await press()
+      expect(mics).toHaveLength(1)
+      await mics[0].answer()
+      expect(mics).toHaveLength(2)
+      await mics[1].answer()
+      await loaded()
+      expect(live()).toEqual([false, true])
+      expect(orch.getState()).toBe('recording')
+    })
+
+    it('正在挑麥克風時關閉服務：完全不開', async () => {
+      const invokeNow = vi.mocked(invoke).getMockImplementation()!
+      let listed!: (endpoints: unknown[]) => void
+      vi.mocked(invoke).mockImplementation(async (command, args) => command === 'list_capture_endpoints'
+        ? new Promise((resolve) => { listed = resolve })
+        : invokeNow(command, args))
+      await press()
+      orch.cleanup()
+      listed([])
+      await loaded()
+      expect(mics).toHaveLength(0)
+      expect(sounds).toEqual([])
+      // 沒有放開的事件也能再錄：第一次按下重新連線，第二次開始
+      vi.mocked(invoke).mockImplementation(invokeNow)
+      await press()
+      await press()
+      expect(mics).toHaveLength(1)
+    })
+
+    it('AudioWorklet 卡住、備援已收到 1 秒聲音時放開：當下關閉，那 1 秒照常辨識', async () => {
+      vi.useFakeTimers()
+      await press()
+      await mics[0].answer()
+      await vi.advanceTimersByTimeAsync(1600)
+      const pcm = new Float32Array(4000).fill(1000 / 32767)
+      for (let i = 0; i < 4; i++) script!.onaudioprocess!({ inputBuffer: { getChannelData: () => pcm } })
+      emit('ptt-up')
+      expect(live()).toEqual([false])
+      expect(script!.onaudioprocess).toBeNull()
+      await flush()
+      expect(overlayNow()).toMatchObject({ state: 'thinking', thinkingNote: 'finishing' })
+      await loaded()
+      await flush(60)
+      expect(recognized()).toHaveLength(1)
+      expect(recognized()[0]).toHaveLength(16000)
+      expect(store.history).toHaveLength(1)
+      expect(sounds).toEqual([])
+    })
+
+    it.each([true, false])('改用真實麥克風重開的途中離開（放開 %s）：兩次的麥克風都關掉，不顯示錯誤', async (releases) => {
+      const cable = 'CABLE Output (VB-Audio Virtual Cable)'
+      const invokeNow = vi.mocked(invoke).getMockImplementation()!
+      vi.mocked(invoke).mockImplementation(async (command, args) => command === 'list_capture_endpoints'
+        ? [
+          { name: cable, enumerator: 'ROOT', isVirtual: true, isDefault: true, isDefaultCommunications: true },
+          { name: 'Built-in Microphone', enumerator: 'USB', isVirtual: false, isDefault: false, isDefaultCommunications: false },
+        ]
+        : invokeNow(command, args))
+      await press()
+      // 開著麥克風才看得到裝置名稱，這時才知道要換
+      devices = [
+        { kind: 'audioinput', deviceId: 'default', groupId: 'g1', label: `Default - ${cable}` },
+        { kind: 'audioinput', deviceId: 'cable', groupId: 'g1', label: cable },
+        { kind: 'audioinput', deviceId: 'real', groupId: 'g2', label: 'Built-in Microphone' },
+      ]
+      holdWorklet = false
+      await mics[0].answer()
+      expect(mics.map((mic) => mic.device)).toEqual([undefined, 'real'])
+      holdWorklet = true
+      await mics[1].answer()
+      expect(live()).toEqual([false, true])
+      if (releases) emit('ptt-up')
+      else pressEsc()
+      expect(live()).toEqual([false, false])
+      await flush()
+      silent()
+      await loaded()
+      silent()
     })
   })
 

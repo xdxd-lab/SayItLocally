@@ -150,6 +150,16 @@ describe('startCapture', () => {
     expect(retry.plan).toMatchObject({ deviceId: 'mic', reason: 'virtual_avoided' })
   })
 
+  it('[自訂] releases the microphone when the audio graph cannot be built', async () => {
+    vi.stubGlobal('AudioWorkletNode', class { constructor() { throw new Error('unsupported') } })
+    const started = startCapture(undefined, vi.fn())
+    started.catch(() => { })
+    await vi.waitFor(() => expect(events).toContain('close0'))
+    contexts[0].closeResolve()
+    await expect(started).rejects.toThrow('unsupported')
+    expect(trackStops).toHaveBeenCalledOnce()
+  })
+
   it('returns an empty snapshot when enumeration fails', async () => {
     enumerate.mockRejectedValue(new Error('denied'))
     const info = await startCapture(undefined, vi.fn())
@@ -227,5 +237,196 @@ describe('stopCapture', () => {
     await stopCapture()
     await startCapture(undefined, vi.fn())
     expect(contexts).toHaveLength(2)
+  })
+})
+
+describe('[自訂] 開啟途中就停止', () => {
+  interface Mic { live: boolean; answer: () => Promise<void>; deny: (error: Error) => Promise<void> }
+  let mics: Mic[]
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0))
+
+  /** 每次開麥各有自己的音軌，由測試決定何時回傳。 */
+  function manualMicrophone() {
+    mics = []
+    vi.mocked(navigator.mediaDevices.getUserMedia).mockImplementation(() => new Promise((resolve, reject) => {
+      const mic: Mic = {
+        live: false,
+        answer: async () => {
+          mic.live = true
+          const track = { label: 'Local mic', getSettings: () => ({ deviceId: 'live' }), stop: () => { mic.live = false } }
+          resolve({ getAudioTracks: () => [track], getTracks: () => [track] } as unknown as MediaStream)
+          await settle()
+        },
+        deny: async (error) => { reject(error); await settle() },
+      }
+      mics.push(mic)
+    }))
+  }
+
+  /** 下一個 AudioContext 停在指定的步驟，回傳讓它繼續的函式。 */
+  function holdContext(step: 'addModule' | 'resume') {
+    const Original = (window as unknown as { AudioContext: new () => FakeContext }).AudioContext
+    const gate = { pass: () => { }, fail: (_error: Error) => { } }
+    let held = false
+    vi.stubGlobal('window', {
+      AudioContext: function () {
+        const ctx = new Original() as FakeContext & Record<string, unknown>
+        if (held) return ctx
+        held = true
+        const wait = () => new Promise<void>((resolve, reject) => { gate.pass = resolve; gate.fail = reject })
+        if (step === 'addModule') ctx.addModule.mockImplementation(wait)
+        else Object.assign(ctx, { state: 'suspended', resume: wait })
+        return ctx
+      },
+    })
+    return gate
+  }
+
+  function start(onData = vi.fn()) {
+    const result = { settled: false, onData, promise: Promise.resolve() as Promise<unknown> }
+    result.promise = startCapture(undefined, onData)
+    result.promise.then(() => { result.settled = true }, () => { result.settled = true })
+    return result
+  }
+
+  beforeEach(manualMicrophone)
+
+  it.each(['addModule', 'resume'] as const)('停在 %s：麥克風當下就關，不必等它；之後才完成或失敗也不留下東西', async (step) => {
+    for (const late of ['pass', 'fail'] as const) {
+      const index = contexts.length
+      const nodesBefore = nodes.length
+      const gate = holdContext(step)
+      const first = start()
+      await settle()
+      await mics[mics.length - 1].answer()
+      expect([mics[mics.length - 1].live, first.settled]).toEqual([true, false])
+
+      void stopCapture()
+      expect(mics[mics.length - 1].live).toBe(false)
+      expect(events).toContain(`close${index}`)
+      await settle()
+      expect(first.settled).toBe(true)
+      await expect(first.promise).resolves.toMatchObject({ label: 'Local mic' })
+
+      gate[late](new Error('late'))
+      await settle()
+      expect(nodes).toHaveLength(nodesBefore)
+      expect(scriptNodes).toHaveLength(0)
+      // 已關閉的 context 不再試第二種載入方式
+      if (step === 'addModule') expect(contexts[index].addModule).toHaveBeenCalledTimes(1)
+      contexts[index].closeResolve()
+    }
+    expect(runtimeEvents.filter(([level]) => level !== 'info')).toEqual([])
+  })
+
+  it('停在列舉裝置：當下關閉並返回', async () => {
+    deferredEnumerate()
+    const first = start()
+    await settle()
+    await mics[0].answer()
+    expect(nodes).toHaveLength(1)
+    expect(first.settled).toBe(false)
+    void stopCapture()
+    expect(mics[0].live).toBe(false)
+    expect(nodes[0].port.onmessage).toBeNull()
+    await settle()
+    expect(first.settled).toBe(true)
+    enumerated([])
+  })
+
+  it('AudioWorklet 逾時、已改用備援收音時：當下關閉，不再收，備援也不會再啟動', async () => {
+    vi.useFakeTimers()
+    holdContext('addModule')
+    const first = start()
+    await vi.advanceTimersByTimeAsync(0)
+    void mics[0].answer()
+    await vi.advanceTimersByTimeAsync(1600)
+    expect(scriptNodes).toHaveLength(1)
+    void stopCapture()
+    expect(mics[0].live).toBe(false)
+    expect(scriptNodes[0].onaudioprocess).toBeNull()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(first.settled).toBe(true)
+
+    contexts[0].closeResolve()
+    holdContext('addModule')
+    start()
+    await vi.advanceTimersByTimeAsync(0)
+    void mics[1].answer()
+    await vi.advanceTimersByTimeAsync(1000)
+    void stopCapture()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(scriptNodes).toHaveLength(1)
+  })
+
+  it('權限詢問中停止：等回答才返回，同意後立刻關，不做後續設定', async () => {
+    const first = start()
+    await settle()
+    await stopCapture()
+    await settle()
+    expect(first.settled).toBe(false)
+    await mics[0].answer()
+    expect(mics[0].live).toBe(false)
+    expect(first.settled).toBe(true)
+    expect(contexts).toHaveLength(0)
+    expect(enumerate).not.toHaveBeenCalled()
+  })
+
+  it('權限詢問中停止後被拒：照樣拋出原本的錯誤', async () => {
+    const first = start()
+    await settle()
+    await stopCapture()
+    const denied = new DOMException('denied', 'NotAllowedError')
+    await mics[0].deny(denied)
+    await expect(first.promise).rejects.toBe(denied)
+  })
+
+  it('還在等前一個 AudioContext 關閉就停止：完全不開麥克風', async () => {
+    const first = start()
+    await settle()
+    await mics[0].answer()
+    await first.promise
+    await stopCapture()
+    const second = start()
+    await settle()
+    await stopCapture()
+    contexts[0].closeResolve()
+    await settle()
+    expect(second.settled).toBe(true)
+    expect(mics).toHaveLength(1)
+  })
+
+  it.each(['pass', 'fail'] as const)('停止後立刻再開：舊的一次晚到的 addModule（%s）不影響新的麥克風', async (late) => {
+    const gate = holdContext('addModule')
+    const first = start()
+    await settle()
+    await mics[0].answer()
+    void stopCapture()
+    contexts[0].closeResolve()
+    const second = start()
+    await settle()
+    await mics[1].answer()
+    await second.promise
+    gate[late](new Error('late'))
+    await settle()
+    expect(mics.map(mic => mic.live)).toEqual([false, true])
+    nodes[nodes.length - 1].port.onmessage!(frame([5]))
+    expect(second.onData).toHaveBeenCalledTimes(1)
+    expect(first.onData).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])('沒有先停止就又開一次：前一次晚到的結果（同意 %s）不關掉新的麥克風', async (granted) => {
+    const first = start()
+    await settle()
+    const second = start()
+    await settle()
+    await mics[1].answer()
+    await second.promise
+    if (granted) await mics[0].answer()
+    else await mics[0].deny(new DOMException('denied', 'NotAllowedError'))
+    expect(first.settled).toBe(true)
+    expect(mics.map(mic => mic.live)).toEqual([false, true])
+    nodes[0].port.onmessage!(frame([5]))
+    expect(second.onData).toHaveBeenCalledTimes(1)
   })
 })

@@ -656,6 +656,11 @@ export class RecorderOrchestrator {
   }
 
   cleanup() {
+    // [自訂] 錄音還在啟動：這一次到此為止，不再開麥克風，也不繼續啟動
+    if (this.startRecordingLock) {
+      this.finishRun(this.activeRunId)
+      this.startRecordingLock = false
+    }
     if (this.recordingFocus) this.releaseRecordingFocus(this.recordingFocus.runId)
     this.clearProcessingTimeout()
     this.micLevel.clearAutoCancelTimer()
@@ -986,7 +991,7 @@ export class RecorderOrchestrator {
   private releaseWhileStarting() {
     const runId = this.activeRunId
     const audioSec = this.getAudioDurationSec()
-    // 麥克風還在開啟途中就先留著：開不起來要報錯，開好了才依太短略過（見 onStartingCaptureReady）
+    // 麥克風還在開啟途中就先留著：開不起來要報錯，否則關好了才依太短略過（見 onStartingCaptureReady）
     if (audioSec < MIN_RECORDING_SEC && !this.capture.isOpening(runId)) {
       this.endBeforeStart('too_short')
       return
