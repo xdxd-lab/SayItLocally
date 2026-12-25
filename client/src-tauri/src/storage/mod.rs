@@ -68,7 +68,6 @@ pub struct Storage {
 
 /// [自訂] SC-102：歷史已停止修改。不能和「記錄不存在」混用，那個代碼會讓前端刪掉晚到的錄音。
 pub(crate) const HISTORY_CLOSED_ERROR: &str = "HISTORY_CLOSED";
-pub(crate) const HISTORY_TEXT_KEPT_ERROR: &str = "HISTORY_TEXT_KEPT"; // [自訂] SC-102
 
 /// [自訂] SC-55：記憶體庫不接受還原與匯入，前端依此碼顯示說明。
 pub(crate) const VOLATILE_STORAGE_ERROR: &str = "BACKUP_VOLATILE_STORAGE";
@@ -474,17 +473,23 @@ impl Storage {
         self.history_update_on(&db, id, patch)
     }
 
-    /// [自訂] SC-102：結束 App 時存一筆修改，回傳有沒有處理好。`live` 在拿到寫入鎖之後才問，作廢後不會
-    /// 再寫。記錄已刪除就不必存，也不會復活。
-    pub(crate) fn history_save_if(&self, id: &str, patch: &Value, live: impl Fn() -> bool) -> SqlResult<bool> {
+    /// [自訂] SC-102：結束 App 時把修改放在同一個交易存入，回傳有沒有全部處理好；沒有就一筆都不存。
+    /// 提交前才問 `may_commit`，作廢後不會再寫。記錄已刪除就不必存，也不會復活。
+    pub(crate) fn history_save_all(&self, edits: &[(&str, &Value)], may_commit: impl Fn() -> bool) -> SqlResult<bool> {
         let mut db = self.conn();
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if !live() || self.history_is_closed() {
-            return Ok(false);
+        for (id, patch) in edits {
+            match self.history_update_on(&tx, id, patch) {
+                Err(rusqlite::Error::QueryReturnedNoRows) => {}
+                result => result?,
+            }
+            // 磁碟寫滿之類的錯誤會自動復原整個交易，更新統計又不回報錯誤；再寫下去會各自存入
+            if tx.is_autocommit() {
+                return Ok(false);
+            }
         }
-        match self.history_update_on(&tx, id, patch) {
-            Err(rusqlite::Error::QueryReturnedNoRows) => {}
-            result => result?,
+        if self.history_is_closed() || !may_commit() {
+            return Ok(false);
         }
         tx.commit()?;
         Ok(true)
@@ -510,21 +515,11 @@ impl Storage {
         let mut prev: serde_json::Map<String, Value> = serde_json::from_str(&raw_json).unwrap_or_default();
         let prev_chars = prev.get("charCount").and_then(|v| v.as_i64()).unwrap_or(0);
         let prev_dur = prev.get("durationSec").and_then(|v| v.as_f64()).unwrap_or(0.0);
-        // [自訂] SC-102：沒有文字的辨識結果不能洗掉剛存好的修改。它一律帶 `manualEditedAt: null`，要看有沒有時間。
-        let edited = |record: Option<&Value>| record.and_then(Value::as_i64).is_some();
-        let has_edit = edited(prev.get("manualEditedAt")) && prev.get("isEmpty") == Some(&Value::Bool(false));
-        if has_edit && patch["isEmpty"] == true && !edited(patch.get("manualEditedAt")) {
-            return Err(rusqlite::Error::InvalidParameterName(HISTORY_TEXT_KEPT_ERROR.into()));
-        }
 
         if let Some(patch_obj) = patch.as_object() {
             for (k, v) in patch_obj {
                 prev.insert(k.clone(), v.clone());
             }
-        }
-        // [自訂] SC-102：改回沒編輯過的原文。送來的時間只用來分新舊，不標「已編輯」。
-        if prev.remove("keepUnedited").is_some() {
-            prev.insert("manualEditedAt".into(), Value::Null);
         }
 
         let next = Value::Object(prev.clone());

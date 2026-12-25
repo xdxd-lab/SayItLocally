@@ -3,6 +3,7 @@ import type { HistoryRecord } from '@/services/store'
 
 /**
  * 窮舉短操作序列，每一步都檢查不變條件。交錯情況靠一項一項想，已經漏過兩輪。
+ * 起點分成幾組，各由一個 `historyEditSequences.*.test.ts` 執行，才能平行跑。
  * 下面的假資料庫與帳本只看使用者做了什麼、哪些寫入成功，不看 store 內部怎麼做。
  */
 const update = vi.hoisted(() => vi.fn())
@@ -10,47 +11,48 @@ vi.mock('@/services/store', () => ({ updateHistoryRecord: update }))
 
 /** 照 Rust commands/exit_guard.rs 的規則寫的假原生端。 */
 interface Version { id: string; editedAt: number }
-type HeldText = Version & { patch: { llmText: string; keepUnedited?: boolean } }
+type HeldText = Version & { patch: { llmText: string } }
 const native = vi.hoisted(() => ({
   page: '',
   held: [] as HeldText[],
   warned: [] as Array<[string, number]>,
   saved: new Map<string, number>(),
-  /** 結束時自己存好、還沒告訴前端的。 */
-  own: new Set<string>(),
+  latest: 0,
   cancels: 0,
   /** 剛取消過結束，還在緩衝時間內。 */
   quiet: false,
-  /** 逾時後還停在提交途中的那一筆。 */
-  late: null as HeldText | null,
+  /** 逾時作廢的寫入還卡在資料庫，之後不會再寫進去；期間前端的寫入一律回絕。 */
+  stuck: false,
   tell: () => {},
 }))
 vi.mock('@/services/bridge', () => ({
   listen: async (_event: string, handler: () => void) => { native.tell = handler; return () => {} },
   syncHistoryEdits: async (page: string, held: HeldText[]) => {
+    const { latest } = native
     if (native.page !== page) {
       native.page = page
-      return { held: native.held, saved: [], own: [], warned: [], latest: 0, cancels: 0 }
+      return { held: native.held, warned: [], latest, cancels: 0 }
     }
-    const own = [...native.own]
-    const ids = new Set([...held.map(({ id }) => id), ...own]) // 以前就存好的也會回，不只結束時存的
-    native.own.clear()
-    const saved = [...ids].filter((id) => native.saved.has(id)).map((id) => [id, native.saved.get(id)])
+    for (const { editedAt } of held) native.latest = Math.max(native.latest, editedAt)
     native.held = held.filter(({ id, editedAt }) => editedAt > (native.saved.get(id) ?? 0))
     native.warned = native.warned.filter(([id]) => native.held.some((item) => item.id === id))
-    return { held: null, saved, own, warned: native.warned, latest: 0, cancels: native.cancels }
+    return { held: null, warned: native.warned, latest, cancels: native.cancels }
   },
 }))
 function nativeSaved(id: string, at: number) {
+  native.latest = Math.max(native.latest, at)
   native.saved.set(id, Math.max(at, native.saved.get(id) ?? 0))
   native.held = native.held.filter((item) => item.id !== id || item.editedAt > at)
   native.warned = native.warned.filter(([other, warned]) => other !== id || warned > at)
 }
 
 import { reprocessedHistoryPatch } from '@/lib/historyText'
-import * as edits from '../historyEdits'
+import { composingTextHandlers } from '@/lib/imeKey'
 
-type Patch = Partial<HistoryRecord> & { keepUnedited?: boolean }
+/** 重新載入頁面時換成新的一份。 */
+let edits: typeof import('../historyEdits')
+
+type Patch = Partial<HistoryRecord>
 interface Held { finish: () => void; fail: () => void }
 
 const SHOWN = '畫面上的字'
@@ -65,7 +67,7 @@ const recognized = (text: string): Patch =>
   JSON.parse(JSON.stringify(reprocessedHistoryPatch({ asrText: text, llmText: text, asrMs: 1, llmMs: 0, workMode: 'local' })))
 
 class World {
-  readonly record: HistoryRecord
+  record: HistoryRecord
   readonly db: { llmText: string; asrText: string; isEmpty: boolean; manualEditedAt?: number | null }
   /** 使用者最後要留的文字；放棄、刪除，或被有文字的辨識結果取代後是 null。 */
   mine: string | null = null
@@ -87,10 +89,17 @@ class World {
   opened = ''
   /** 辨識結果因為歷史暫停修改而沒寫進去，正在等著重試。 */
   waiting = false
-  /** 放棄全部修改後應有的樣子：最後一次自己存好的，或辨識結果，不然就是原本的。 */
+  /** 放棄全部修改後應有的樣子：最後一次存好的，不然就是原本的。 */
   base: { text: string; edited: boolean }
-  /** 正在編輯框裡打字，還沒送出。 */
-  typing = false
+  /** 存檔失敗過，或接手自重新載入前的頁面：不知道資料庫裡是什麼，改回一樣的字也會存。 */
+  unsure = false
+  /** 輸入法正在選字，畫面上顯示的文字。 */
+  selecting: string | null = null
+  /** 選字前的文字，取消選字就回到這裡。 */
+  confirmed = ''
+  /** 選字中失焦了，等選定才離開。 */
+  blurred = false
+  ime = this.editor()
 
   constructor(readonly id: string, seed: Patch) {
     this.db = { llmText: '原本的字', asrText: '辨識原文', isEmpty: false, ...seed }
@@ -106,9 +115,11 @@ class World {
   /** 沒有文字的記錄打開時顯示的是別的字，沒改就等於原本的。 */
   isBase = (text: string) => text === this.base.text || (!this.base.text && text === SHOWN)
 
-  /** 使用者送出的文字已經存好。改回一樣的字不算編輯過。 */
-  accept(text: string) {
-    if (!this.isBase(text)) this.base = { text, edited: true }
+  editor() {
+    return composingTextHandlers(
+      (text, selecting) => edits.changeHistoryDraft(this.id, text, selecting),
+      () => edits.commitHistoryDraft(this.id),
+    )
   }
 
   /** 沒有開著的編輯框，也沒有還沒存的：資料庫要符合使用者最後的意思。 */
@@ -135,22 +146,19 @@ class World {
         finish: () => {
           this.write = null
           const at = patch.manualEditedAt
-          if (native.late || (at && at < (native.saved.get(this.id) ?? 0))) {
+          if (native.stuck) {
             this.waiting = !at
+            this.unsure = true
             return reject(new Error('HISTORY_CLOSED'))
           }
-          if (patch.isEmpty && !at && this.db.manualEditedAt && !this.db.isEmpty) return reject(new Error('HISTORY_TEXT_KEPT'))
           this.store(patch)
-          native.own.delete(this.id)
-          if (at) this.accept(text)
-          else if ('asrText' in patch) this.base = { text, edited: false }
           if ('asrText' in patch && !patch.isEmpty) this.mine = null
           const held = native.held.find((item) => item.id === this.id)
           if (at) nativeSaved(this.id, at)
           else if (held && !patch.isEmpty) nativeSaved(this.id, held.editedAt)
           resolve()
         },
-        fail: () => { this.write = null; reject(new Error('disk full')) },
+        fail: () => { this.write = null; this.unsure = true; reject(new Error('disk full')) },
       }
     })
   }
@@ -158,34 +166,31 @@ class World {
   store(patch: Patch) {
     const at = patch.manualEditedAt ?? this.savedAt
     this.check(at >= this.savedAt, `舊文字蓋掉新文字：${patch.llmText}`)
+    this.check(!patch.manualEditedAt || this.unsure || Boolean(this.db.manualEditedAt) || patch.llmText !== (this.db.llmText || SHOWN), '沒有修改卻寫入，會標成已編輯')
     this.savedAt = at
-    const { keepUnedited, ...fields } = patch
-    Object.assign(this.db, fields, keepUnedited && { manualEditedAt: null })
+    if (!patch.isEmpty) this.unsure = false
+    Object.assign(this.db, patch)
+    this.base = { text: this.db.llmText, edited: Boolean(this.db.manualEditedAt) }
   }
 
   /**
-   * 結束 App。ok：資料庫正常；fail：寫不進去；late：逾時，但有一筆已經在提交；
-   * partly：這一筆存好了，因為別筆存不進去而取消。meanwhile：檢查完、前端收到通知之前使用者做的事。
+   * 結束 App，照 Rust 的 plan：沒提醒過的一起存，全部存好才逐筆存提醒過的。ok：都存得進去；fail：這一筆存不進去；
+   * late：逾時；other：這一筆存得進去，但另有一筆沒提醒過的存不進去。meanwhile：檢查完、前端收到通知之前使用者做的事。
    */
-  quit(result: 'ok' | 'fail' | 'late' | 'partly', meanwhile = () => {}) {
+  quit(result: 'ok' | 'fail' | 'late' | 'other', meanwhile = () => {}) {
     native.quiet = false
-    if (native.held.length > 0 && !native.late) {
-      if (result === 'late') native.late = native.held[0]
-      if (result === 'ok' || result === 'partly') for (const item of [...native.held]) this.storeNative(item)
-    }
-    if (result === 'partly') {
-      meanwhile()
-      this.keep()
-      return native.tell()
-    }
+    const before = JSON.stringify(this.db)
+    if (result === 'ok' && !native.stuck) for (const item of [...native.held]) this.storeNative(item)
+    if (result === 'late' && native.held.length > 0) native.stuck = true
     const known = native.held.every(({ id, editedAt }) => native.warned.some(([other, at]) => other === id && at === editedAt))
-    if (known) {
+    if (known && result !== 'other') {
       const { mine } = this
       this.left = true
-      this.check(mine === null || this.db.llmText === mine || this.reminded.has(mine), `沒有提醒就丟掉：${mine}`)
-      if (native.held.length === 0 && !native.late) this.settled('結束時')
+      this.check(mine === null || this.db.llmText === mine || this.isBase(mine) || this.reminded.has(mine), `沒有提醒就丟掉：${mine}`)
+      this.check(this.db.llmText === this.base.text && Boolean(this.db.manualEditedAt) === this.base.edited, '結束後資料庫不對')
       return
     }
+    this.check(JSON.stringify(this.db) === before, '取消了結束，資料庫卻變了')
     native.warned = native.held.map(({ id, editedAt }) => [id, editedAt])
     native.cancels++
     native.quiet = true
@@ -202,26 +207,35 @@ class World {
   }
 
   storeNative(item: HeldText) {
-    const waiting = edits.getHistoryDraft(this.id) === item.patch.llmText || edits.getHistoryEdit(this.id)?.text === item.patch.llmText
-    this.check(waiting || item === native.late || Boolean(item.patch.keepUnedited), `結束 App 時寫入已捨棄的文字 ${item.patch.llmText}`)
-    const sent = edits.getHistoryEdit(this.id)
-    if (sent && sent.editedAt < item.editedAt) this.accept(sent.text) // 送出過的那份被之後打的字取代
+    const waiting = this.selecting !== null || edits.getHistoryDraft(this.id) === item.patch.llmText || edits.getHistoryEdit(this.id)?.text === item.patch.llmText
+    this.check(waiting, `結束 App 時寫入已捨棄的文字 ${item.patch.llmText}`)
     this.store(item.patch)
     nativeSaved(item.id, item.editedAt)
-    native.own.add(item.id)
   }
 
-  /** 送出過、還沒放棄的字已經存好。 */
-  keep() {
-    if (!this.typing && this.mine !== null && this.mine === this.db.llmText) this.accept(this.mine)
+  /** 網頁當掉後重新載入。原本送出的寫入已經排在前面，先有結果；頁面裡的計時器與狀態都沒了。 */
+  async reload() {
+    this.write?.finish()
+    await flush()
+    const held = JSON.stringify(native.held)
+    vi.clearAllTimers()
+    this.write = null
+    if (this.current) this.lateResults.add(this.current)
+    this.recognition = null
+    this.waiting = false
+    this.unsure = true
+    this.closed()
+    this.record = { ...this.record, ...this.db }
+    await loadPage()
+    await flush()
+    this.check(JSON.stringify(native.held) === held, `接手後內容變了：${held} → ${JSON.stringify(native.held)}`)
   }
 
-  /** 逾時的那一筆終於提交成功。記錄已刪除時不會復活。 */
-  land() {
-    if (native.late && !this.deleted) this.storeNative(native.late)
-    native.late = null
-    this.keep()
-    native.tell()
+  /** 編輯框不在了，選字也跟著結束。 */
+  closed() {
+    this.selecting = null
+    this.blurred = false
+    this.ime = this.editor()
   }
 
   recognize = (): Promise<Patch> => {
@@ -241,13 +255,12 @@ class World {
 
   /** 使用者放棄後，還在寫入的那一份（放棄之前就送出的）仍然算數。 */
   abandon() {
-    this.typing = false
     if (this.mine === null) return
     const sending = edits.getHistoryEdit(this.id)
     const kept = sending?.status === 'saving' ? sending.text : null
     if (kept !== this.mine) {
       if (this.db.llmText !== this.mine) this.abandoned.add(this.mine)
-      this.mine = kept === null || this.isBase(kept) ? null : kept // 存回原文的寫入不算
+      this.mine = kept
     }
   }
 
@@ -259,13 +272,15 @@ class World {
     const edit = edits.getHistoryEdit(id)
     if (mine !== null) {
       const saved = this.db.llmText === mine
-      this.check(draft === mine || edit?.text === mine || saved, `文字不見了：${mine}`)
+      this.check(draft === mine || edit?.text === mine || saved || this.selecting !== null, `文字不見了：${mine}`)
       if (edit?.status === 'failed') {
         this.check(edits.getUnsavedHistoryEdits().some((item) => item.text === mine), '存檔失敗卻沒有提醒')
       }
       this.check(saved || native.held.some((item) => item.id === id && item.patch.llmText === mine), `現在結束 App 會丟掉：${mine}`)
     }
-    if (!this.write && !this.waiting && !native.late && !this.recognition) this.settled('')
+    if (!this.write && !this.waiting && !this.recognition) this.settled('')
+    this.check(this.selecting === null || draft === this.selecting, `選字中的文字沒有顯示：${this.selecting}`)
+    this.check(!JSON.stringify([this.db, native.held, edit]).includes('選字中'), '還沒選定的字交出去了')
     this.check(!this.deleted || !native.held.some((item) => item.id === id), '刪除後原生端還留著')
     this.check(!edit?.unsaved || edit.editedAt !== this.savedAt, '已經存好卻仍顯示未存')
     if (edits.isHistoryReprocessing(id)) {
@@ -274,55 +289,48 @@ class World {
   }
 }
 
-/** 離開編輯框或要求存檔，就是要留下這些字；結束時已經存好的不會再寫一次。 */
-function leave(world: World) {
-  if (edits.isHistoryReprocessing(world.id)) return
-  world.typing = false
-  world.keep()
-}
+const event = (value: string) => ({ currentTarget: { value } })
+const editable = (world: World) => edits.getHistoryDraft(world.id) !== undefined && !edits.isHistoryReprocessing(world.id)
 
 /** 使用者在畫面上能做的。鎖住時也照樣呼叫，store 要自己擋。 */
 const USER_OPS: Record<string, (world: World) => void> = {
   open: (world) => {
     if (edits.getHistoryDraft(world.id) !== undefined) return
-    edits.openHistoryDraft(world.id, world.db.llmText || SHOWN, { ...world.record, ...world.db })
+    edits.openHistoryDraft(world.id, world.db.llmText || SHOWN)
     world.opened = edits.getHistoryDraft(world.id) ?? ''
+    world.ime.onFocus()
   },
   type: (world) => {
+    if (world.selecting !== null) return
     const text = `輸入${++world.serial}`
     const before = edits.getHistoryDraft(world.id)
     edits.changeHistoryDraft(world.id, text)
-    if (edits.getHistoryDraft(world.id) === text && before !== undefined) Object.assign(world, { mine: text, typing: true })
+    if (edits.getHistoryDraft(world.id) === text && before !== undefined) world.mine = text
   },
   undo: (world) => {
     const before = edits.getHistoryDraft(world.id)
-    if (before === undefined || world.mine === null) return
+    if (before === undefined || world.mine === null || world.selecting !== null) return
     edits.changeHistoryDraft(world.id, world.opened)
     if (edits.getHistoryDraft(world.id) !== world.opened) return
-    // 畫面上的字不是記錄裡的，復原後就沒有要存的東西
-    world.mine = world.opened === SHOWN ? null : world.opened
-    world.typing = true
+    // 畫面上的字不是記錄裡的，復原後就沒有要存的東西；不確定時會存成使用者打的字
+    world.mine = world.opened === SHOWN && !edits.getHistoryEdit(world.id) ? null : world.opened
   },
   // 失敗後改成和畫面上的文字一樣，仍然是還沒存的修改
   typeShown: (world) => {
     if (!edits.getFailedHistoryEdit(world.id)) return
     edits.changeHistoryDraft(world.id, SHOWN)
-    if (edits.getHistoryDraft(world.id) === SHOWN) Object.assign(world, { mine: world.isBase(SHOWN) ? null : SHOWN, typing: true })
+    if (edits.getHistoryDraft(world.id) === SHOWN) world.mine = SHOWN
   },
   blur: (world) => {
-    edits.commitHistoryDraft(world.id)
-    leave(world)
+    if (world.selecting === null) return edits.commitHistoryDraft(world.id)
+    world.blurred = true
+    world.ime.onBlur()
   },
-  submit: (world) => {
-    edits.submitHistoryDraft(world.id)
-    leave(world)
-  },
-  retryAll: (world) => {
-    if (edits.getFailedHistoryEdit(world.id)) leave(world)
-    void edits.retryHistoryEdits()
-  },
+  submit: (world) => edits.submitHistoryDraft(world.id),
+  retryAll: () => { void edits.retryHistoryEdits() },
   esc: (world) => {
-    const editing = edits.getHistoryDraft(world.id) !== undefined && !edits.isHistoryReprocessing(world.id)
+    if (world.selecting !== null) return // 是取消選字
+    const editing = editable(world)
     edits.cancelHistoryDraft(world.id)
     if (editing) world.abandon()
   },
@@ -336,8 +344,7 @@ const USER_OPS: Record<string, (world: World) => void> = {
     if (failed && !edits.getFailedHistoryEdit(world.id)) world.abandon() // 已經在重試的收不回來，也就沒有捨棄
   },
   reprocess: (world) => {
-    if (!edits.isHistoryReprocessing(world.id)) edits.commitHistoryDraft(world.id) // 開始前本來就會先離開編輯框
-    leave(world)
+    if (editable(world)) world.closed() // 按下按鈕前就離開編輯框了
     void edits.reprocessHistory(world.record, world.recognize).catch(() => {})
   },
   delete: (world) => {
@@ -345,6 +352,39 @@ const USER_OPS: Record<string, (world: World) => void> = {
     world.mine = null
     if (world.current) world.lateResults.add(world.current)
     edits.forgetDeletedHistoryEdit(world.id)
+  },
+}
+
+/** 輸入法選字，以及那一列因為搜尋或重讀而消失（卸載）。 */
+const SELECT_OPS: Record<string, (world: World) => void> = {
+  select: (world) => {
+    if (!editable(world)) return
+    if (world.blurred) world.ime.onFocus()
+    if (world.selecting === null) {
+      world.confirmed = edits.getHistoryDraft(world.id)!
+      world.ime.onCompositionStart()
+    } else world.ime.onCompositionUpdate()
+    world.blurred = false
+    world.selecting = `選字中${++world.serial}`
+    world.ime.onChange(event(world.selecting))
+  },
+  // WebKit：最後的 input 在 compositionend 之前
+  choose: (world) => {
+    if (world.selecting === null) return
+    const text = `選定${++world.serial}`
+    if (editable(world)) world.mine = text
+    world.selecting = null
+    world.ime.onChange(event(text))
+    world.ime.onCompositionEnd(event(text))
+  },
+  cancelSelect: (world) => {
+    if (world.selecting === null) return
+    world.selecting = null
+    world.ime.onCompositionEnd(event(world.confirmed))
+  },
+  vanish: (world) => {
+    world.closed()
+    edits.commitHistoryDraft(world.id)
   },
 }
 
@@ -362,7 +402,7 @@ const outcomes = (world: World): Record<string, () => void> => ({
       waitLong()
     },
   }),
-  ...(native.late && { land: () => world.land() }),
+  ...(native.stuck && { release: () => { native.stuck = false } }),
   ...(world.waiting && { waitRetry: () => { vi.advanceTimersByTime(500) } }),
 })
 
@@ -373,12 +413,12 @@ const EXIT_OPS: Record<string, (world: World) => void> = {
   quitAgain: (world) => world.quitAgain(),
 }
 const undoAndLeave = (world: World) => { USER_OPS.undo(world); USER_OPS.blur(world) }
-/** 這一筆存好了，結束卻因為別筆取消；或檢查完、前端還沒收到通知，使用者就復原或放棄了。 */
-const UNDO_OPS: Record<string, (world: World) => void> = {
-  quitPartly: (world) => world.quit('partly'),
-  quitPartlyEsc: (world) => world.quit('partly', () => USER_OPS.esc(world)),
-  quitPartlyUndo: (world) => world.quit('partly', () => USER_OPS.undo(world)),
-  quitPartlyUndoBlur: (world) => world.quit('partly', () => undoAndLeave(world)),
+/** 因為別筆而取消；或檢查完、前端還沒收到通知，使用者就復原或放棄了。 */
+const OTHER_OPS: Record<string, (world: World) => void> = {
+  quitOther: (world) => world.quit('other'),
+  quitOtherEsc: (world) => world.quit('other', () => USER_OPS.esc(world)),
+  quitOtherUndo: (world) => world.quit('other', () => USER_OPS.undo(world)),
+  quitOtherUndoBlur: (world) => world.quit('other', () => undoAndLeave(world)),
   quitLateUndoBlur: (world) => world.quit('late', () => undoAndLeave(world)),
 }
 
@@ -387,12 +427,15 @@ async function step(world: World, op: string) {
   const before = world.snapshot()
   const asking = edits.getHistoryDiscardRequest()
   if (EXIT_OPS[op]) EXIT_OPS[op](world)
-  else if (UNDO_OPS[op]) UNDO_OPS[op](world)
+  else if (OTHER_OPS[op]) OTHER_OPS[op](world)
+  else if (SELECT_OPS[op]) SELECT_OPS[op](world)
+  else if (op === 'reload') await world.reload()
   else if (USER_OPS[op]) USER_OPS[op](world)
   else outcomes(world)[op]()
   if (locked && LOCKED_OPS.has(op)) world.check(world.snapshot() === before, '重新辨識期間改動了這一筆')
   await flush()
   if (world.left) return
+  if (edits.getHistoryDraft(world.id) === undefined) world.closed()
   if (EXIT_OPS[op]) {
     const explained = op === 'quitAgain' ? edits.getUnsavedHistoryEdits().length > 0 : edits.isHistoryExitBlocked()
     world.check(explained, '取消了結束，卻沒有說明原因')
@@ -405,7 +448,7 @@ async function step(world: World, op: string) {
 /** 序列結束後讓外界都有結果，鎖一定要解除。 */
 async function drain(world: World) {
   if (world.left) return forget(world)
-  if (native.late) await step(world, 'land')
+  native.stuck = false
   for (let i = 0; i < 8; i++) {
     if (world.write) world.write.finish()
     else if (world.waiting) vi.advanceTimersByTime(500)
@@ -429,7 +472,7 @@ async function drain(world: World) {
 }
 
 async function forget(world: World) {
-  native.late = null
+  native.stuck = false
   native.quiet = false
   edits.forgetDeletedHistoryEdit(world.id)
   // 重新辨識一次只跑一筆，留著會卡住下一個序列
@@ -468,43 +511,76 @@ const EXIT_SEEDS: Array<[name: string, depth: number, record: Patch, start: stri
   ['沒有文字的記錄在重新辨識時結束', 4, EMPTY, [...FAILED, 'reprocess']],
   ['結束逾時又重新辨識', 4, {}, [...FAILED, 'quitLate', 'reprocess', 'recognized']],
 ]
-/** 復原和通知交錯。 */
 const SAVED = ['open', 'type', 'blur', 'writeOk']
+/** 取消結束後復原、放棄，和通知交錯。 */
+const UNDO_USER_OPS = ['open', 'type', 'undo', 'blur', 'retryAll', 'esc', 'reprocess', 'quitFail', 'quitLate', ...Object.keys(OTHER_OPS)]
 const UNDO_SEEDS: typeof EXIT_SEEDS = [
   ['以前存過、重新辨識後又編輯', 3, {}, [...SAVED, 'reprocess', 'recognized', 'writeOk', 'open', 'type']],
   ['以前存過又編輯', 3, {}, [...SAVED, 'open', 'type']],
-  ['結束時存好半途的字', 4, {}, ['open', 'type', 'quitPartly']],
+  ['因為別筆而取消', 4, {}, ['open', 'type', 'quitOther']],
   ['提醒過又繼續打', 3, {}, ['open', 'type', 'quitFail', 'type']],
-  ['逾時後才存好', 3, {}, ['open', 'type', 'quitLate', 'land']],
-  ['存檔途中又編輯時存好', 3, {}, ['open', 'type', 'blur', 'open', 'type', 'quitPartly']],
+  ['逾時作廢後', 3, {}, ['open', 'type', 'quitLate', 'release']],
+  ['存檔途中又編輯時取消', 3, {}, ['open', 'type', 'blur', 'open', 'type', 'quitOther']],
   ['原本就編輯過', 3, { manualEditedAt: 1 }, ['open', 'type']],
   ['編輯中結束又復原', 4, {}, ['open', 'type']],
   ['沒有文字的記錄結束又復原', 3, EMPTY, ['open', 'type']],
 ]
+/** 選字、那一列消失與重新載入。 */
+const PAGE_USER_OPS = ['open', 'type', 'undo', 'blur', 'retryAll', 'esc', 'reprocess', 'quit', 'quitFail', 'quitOther', ...Object.keys(SELECT_OPS)]
+const PAGE_SEEDS: typeof EXIT_SEEDS = [
+  ['選字中', 4, {}, ['open', 'select']],
+  ['打過字又選字', 3, {}, ['open', 'type', 'select']],
+  ['存檔失敗後選字', 3, {}, [...FAILED, 'select']],
+  ['取消結束後選字', 3, {}, ['open', 'type', 'quitOther', 'select']],
+  ['選字中取消結束', 3, {}, ['open', 'type', 'select', 'quitOther']],
+  ['寫入途中選字', 3, {}, ['open', 'type', 'blur', 'open', 'select']],
+]
+const RELOAD_SEEDS: typeof EXIT_SEEDS = [
+  ['編輯中重新載入', 3, {}, ['open', 'type', 'reload']],
+  ['取消結束後重新載入', 3, {}, ['open', 'type', 'quitOther', 'reload']],
+  ['寫入途中又編輯時重新載入', 3, {}, ['open', 'type', 'blur', 'open', 'type', 'reload']],
+  ['取消結束後可能重新載入', 3, {}, ['open', 'type', 'quitFail']],
+  ['沒有文字的記錄重新載入', 3, EMPTY, ['open', 'type', 'quitOther', 'reload']],
+]
 
-beforeAll(() => {
-  vi.useFakeTimers()
+async function loadPage() {
+  vi.resetModules()
+  edits = await import('../historyEdits')
   edits.connectHistoryExitGuard()
-})
-afterAll(() => { vi.useRealTimers() })
+}
+
+const RELOAD_OPS = ['open', 'type', 'undo', 'blur', 'retryAll', 'esc', 'reprocess', 'quit', 'quitFail', 'quitOther', 'vanish', 'reload']
+const GROUPS = {
+  edit: SEEDS.map((seed) => [...seed, Object.keys(USER_OPS)] as const),
+  exit: EXIT_SEEDS.map((seed) => [...seed, [...EXIT_USER_OPS, ...Object.keys(EXIT_OPS)]] as const),
+  undo: UNDO_SEEDS.map((seed) => [...seed, UNDO_USER_OPS] as const),
+  page: [
+    ...PAGE_SEEDS.map((seed) => [...seed, PAGE_USER_OPS] as const),
+    ...RELOAD_SEEDS.map((seed) => [...seed, RELOAD_OPS] as const),
+  ],
+}
 
 let nextId = 0
-it.each([
-  ...SEEDS.map((seed) => [...seed, Object.keys(USER_OPS)] as const),
-  ...EXIT_SEEDS.map((seed) => [...seed, [...EXIT_USER_OPS, ...Object.keys(EXIT_OPS)]] as const),
-  ...UNDO_SEEDS.map((seed) => [...seed, ['open', 'type', 'undo', 'blur', 'retryAll', 'esc', 'reprocess', 'quitFail', 'quitLate', ...Object.keys(UNDO_OPS)]] as const),
-])('%s：往下 %i 步的所有操作都守住不變條件', async (_name, depth, record, start, ops) => {
-  let count = 0
-  const visit = async (sequence: string[], remaining: number): Promise<void> => {
-    const world = new World(`r${nextId++}`, record)
-    for (const op of sequence) await step(world, op)
-    const next = remaining > 0 ? [...ops, ...Object.keys(outcomes(world))] : []
-    const gone = world.left
-    await drain(world)
-    count++
-    expect(world.problems, sequence.join(' → ')).toEqual([])
-    if (!world.deleted && !gone) for (const op of next) await visit([...sequence, op], remaining - 1)
-  }
-  await visit(start, depth)
-  expect(count).toBeGreaterThan(500)
-}, 60_000)
+export function checkSequences(group: keyof typeof GROUPS): void {
+  beforeAll(async () => {
+    await loadPage()
+    vi.useFakeTimers()
+  })
+  afterAll(() => { vi.useRealTimers() })
+
+  it.each(GROUPS[group])('%s：往下 %i 步的所有操作都守住不變條件', async (_name, depth, record, start, ops) => {
+    let count = 0
+    const visit = async (sequence: string[], remaining: number): Promise<void> => {
+      const world = new World(`r${nextId++}`, record)
+      for (const op of sequence) await step(world, op)
+      const next = remaining > 0 ? [...ops, ...Object.keys(outcomes(world))] : []
+      const gone = world.left
+      await drain(world)
+      count++
+      expect(world.problems, sequence.join(' → ')).toEqual([])
+      if (!world.deleted && !gone) for (const op of next) await visit([...sequence, op], remaining - 1)
+    }
+    await visit(start, depth)
+    expect(count).toBeGreaterThan(500)
+  }, 60_000)
+}

@@ -1,6 +1,6 @@
 use serde_json::Value;
 use tauri::{AppHandle, Manager, State};
-use crate::storage::{Storage, HISTORY_CLOSED_ERROR, HISTORY_TEXT_KEPT_ERROR};
+use crate::storage::{Storage, HISTORY_CLOSED_ERROR};
 use super::exit_guard::GUARD;
 use std::sync::{Mutex, MutexGuard};
 
@@ -144,7 +144,7 @@ fn keep_existing_recording(record: &mut Value, exists: impl Fn(&str) -> bool) ->
 
 #[tauri::command]
 pub fn history_update(id: String, patch: Value, storage: State<Storage>) -> Result<(), String> {
-    if GUARD.refuses(&id, &patch) { // [自訂] SC-102
+    if GUARD.refuses() { // [自訂] SC-102
         return Err(HISTORY_CLOSED_ERROR.into());
     }
     update_history(&storage, &id, &patch, recording_exists)?;
@@ -168,7 +168,7 @@ fn update_history(storage: &Storage, id: &str, patch: &Value, exists: impl Fn(&s
 fn history_update_error(error: rusqlite::Error) -> String {
     match error {
         rusqlite::Error::QueryReturnedNoRows => "HISTORY_RECORD_NOT_FOUND".into(),
-        rusqlite::Error::InvalidParameterName(code) if [HISTORY_CLOSED_ERROR, HISTORY_TEXT_KEPT_ERROR].contains(&code.as_str()) => code,
+        rusqlite::Error::InvalidParameterName(code) if code == HISTORY_CLOSED_ERROR => code,
         other => other.to_string(),
     }
 }
@@ -361,9 +361,6 @@ mod retention_tests {
         let gate = storage.close_history();
         assert_eq!(update().unwrap_err(), HISTORY_CLOSED_ERROR);
         drop(gate);
-        storage.history_add(&serde_json::json!({ "id": "a", "llmText": "改過", "isEmpty": false, "manualEditedAt": 5 })).unwrap();
-        let empty = serde_json::json!({ "llmText": "", "isEmpty": true, "manualEditedAt": null });
-        assert_eq!(update_history(&storage, "a", &empty, |_| true).unwrap_err(), HISTORY_TEXT_KEPT_ERROR);
         storage.db.lock().unwrap().execute("DROP TABLE history_records", []).unwrap();
         let error = update().unwrap_err();
         assert!(!error.contains("HISTORY_RECORD_NOT_FOUND"), "{error}");

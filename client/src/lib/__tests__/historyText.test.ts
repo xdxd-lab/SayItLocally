@@ -54,8 +54,8 @@ it('歷史暫停修改時才重試，次數用完就把錯誤交出去', async (
     await vi.advanceTimersByTimeAsync(60_000)
     await done
     expect(write).toHaveBeenCalledTimes(3)
-    write.mockReset().mockRejectedValue('HISTORY_TEXT_KEPT')
-    await expect(retryWhileHistoryClosed(write)).rejects.toBe('HISTORY_TEXT_KEPT')
+    write.mockReset().mockRejectedValue('HISTORY_RECORD_NOT_FOUND')
+    await expect(retryWhileHistoryClosed(write)).rejects.toBe('HISTORY_RECORD_NOT_FOUND')
     expect(write).toHaveBeenCalledTimes(1)
   } finally {
     vi.useRealTimers()

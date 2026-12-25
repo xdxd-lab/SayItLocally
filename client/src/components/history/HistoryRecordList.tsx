@@ -11,7 +11,7 @@ import { getLocale, t } from '@/i18n'
 import { useT } from '@/i18n/useT'
 import { historyFailureReasonDisplay } from '@/i18n/displayNames'
 import { describeLocalModelError, errorDetailText } from '@/lib/errorMessages'
-import { isImeKey } from '@/lib/imeKey'
+import { composingTextHandlers, isImeKey } from '@/lib/imeKey'
 import { addRuntimeEvent } from '@/services/debugLog'
 import {
   cancelHistoryDraft,
@@ -195,6 +195,10 @@ function HistoryItem({
   // [自訂] 文字與存檔結果都在 stores/historyEdits：存不進去時編輯框會留著，離開再回來也一樣。
   // 離開頁面（元件卸載）時若仍在編輯，自動儲存。
   useEffect(() => () => commitHistoryDraft(record.id), [record.id])
+  const editHandlers = useMemo(() => composingTextHandlers(
+    (value, selecting) => changeHistoryDraft(record.id, value, selecting),
+    () => commitHistoryDraft(record.id),
+  ), [record.id])
 
   const handleDownloadAudio = useCallback(async () => {
     if (!record.audioFilePath || downloading) return
@@ -250,13 +254,12 @@ function HistoryItem({
                 <textarea
                   value={editText}
                   readOnly={reprocessing}
-                  onChange={(e) => changeHistoryDraft(record.id, e.target.value)}
+                  {...editHandlers}
                   // 儲存失敗後重新出現時不搶焦點，使用者可能已經在別處打字
                   autoFocus={!editFailed}
                   aria-label={t('record.editText')}
                   rows={Math.min(Math.max(editText.split('\n').length, 2), 12)}
                   className="w-full resize-y rounded-md border border-input-border bg-input-bg px-2.5 py-1.5 text-sm leading-relaxed focus:border-input-focus-border focus:outline-none"
-                  onBlur={() => commitHistoryDraft(record.id)}
                   onKeyDown={(e) => {
                     // [自訂] 選字時按 Esc 是取消選字，不能連同整段修改一起丟掉
                     if (isImeKey(e.nativeEvent)) return
@@ -445,7 +448,7 @@ function HistoryItem({
                       <Tooltip content={t(reprocessing ? 'record.editLocked' : 'record.editText')}>
                         <button
                           type="button"
-                          onClick={() => openHistoryDraft(record.id, text, record)}
+                          onClick={() => openHistoryDraft(record.id, text)}
                           disabled={reprocessing}
                           className="relative top-[0.5px] flex h-7 w-7 items-center justify-center rounded p-1.5 hover:bg-accent disabled:opacity-50"
                           aria-label={t('record.edit')}

@@ -346,15 +346,12 @@ export type HistoryEditVersion = [id: string, editedAt: number]
 export interface HeldHistoryEdit {
   id: string
   editedAt: number
-  /** keepUnedited：改回沒編輯過的原文，時間只用來分新舊，存入後不標「已編輯」。 */
-  patch: { llmText: string; charCount: number; isEmpty: boolean; manualEditedAt: number; keepUnedited?: boolean }
+  patch: { llmText: string; charCount: number; isEmpty: boolean; manualEditedAt: number }
 }
 
 /** 欄位說明見 Rust commands/exit_guard.rs 的 Synced。 */
 export interface HistoryEditSync {
   held: HeldHistoryEdit[] | null
-  saved: HistoryEditVersion[]
-  own: string[]
   warned: HistoryEditVersion[]
   latest: number
   cancels: number
