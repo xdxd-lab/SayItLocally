@@ -36,6 +36,7 @@ vi.mock('@/services/bridge', () => ({
 function nativeSaved(id: string, at: number) {
   native.saved.set(id, Math.max(at, native.saved.get(id) ?? 0))
   native.held = native.held.filter((item) => item.id !== id || item.editedAt > at)
+  native.warned = native.warned.filter(([other, warned]) => other !== id || warned > at)
 }
 
 import * as edits from '../historyEdits'

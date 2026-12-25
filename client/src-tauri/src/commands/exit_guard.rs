@@ -105,6 +105,7 @@ impl ExitGuard {
     fn saved(&self, id: &str, at: i64) {
         let mut held = self.held();
         held.edits.retain(|edit| edit.id != id || edit.edited_at > at);
+        held.warned.retain(|(other, warned)| other != id || *warned > at); // 否則之後新打的字會被當成沒存入
         let last = held.saved.entry(id.to_owned()).or_insert(at);
         *last = at.max(*last);
     }
@@ -394,10 +395,13 @@ mod tests {
             sync(&guard, vec![edit("a", "一", 5)]);
             assert!(!guard.check(fails));
             if end == "saved" {
+                // 重試還沒回來就又打了字，中間沒有送過空的清單
+                sync(&guard, vec![edit("a", "二", 6)]);
                 guard.written("a", &patch("一", 5));
+            } else {
+                sync(&guard, vec![]);
             }
-            sync(&guard, vec![]);
-            assert_eq!(sync(&guard, vec![edit("a", "二", 6)]).warned, [], "{end}");
+            assert_eq!(sync(&guard, vec![edit("a", "三", 7)]).warned, [], "{end}");
         }
     }
 
