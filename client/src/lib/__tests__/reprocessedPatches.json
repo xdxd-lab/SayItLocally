@@ -1,0 +1,36 @@
+{
+  "text": {
+    "asrText": "辨識結果",
+    "llmText": "辨識結果",
+    "asrMs": 1,
+    "llmMs": 0,
+    "workMode": "local",
+    "asrProvider": "m",
+    "charCount": 4,
+    "isEmpty": false,
+    "failReason": null,
+    "failReasonCode": null,
+    "manualEditedAt": null,
+    "aiSource": null,
+    "aiStatus": null,
+    "aiProvider": null,
+    "aiModel": null
+  },
+  "empty": {
+    "asrText": "",
+    "llmText": "",
+    "asrMs": 1,
+    "llmMs": 0,
+    "workMode": "local",
+    "asrProvider": "m",
+    "charCount": 0,
+    "isEmpty": true,
+    "failReason": "（原因）",
+    "failReasonCode": "no_transcript",
+    "manualEditedAt": null,
+    "aiSource": null,
+    "aiStatus": null,
+    "aiProvider": null,
+    "aiModel": null
+  }
+}

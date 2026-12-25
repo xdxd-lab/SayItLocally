@@ -1,5 +1,6 @@
-import { expect, it } from 'vitest'
-import { historyEmptyReason, historyReprocessTimeoutMs, historyTextStats, reprocessedHistoryPatch } from '../historyText'
+import { expect, it, vi } from 'vitest'
+import { historyEmptyReason, historyReprocessTimeoutMs, historyTextStats, reprocessedHistoryPatch, retryWhileHistoryClosed } from '../historyText'
+import reprocessedPatches from './reprocessedPatches.json'
 
 it.each([
   ['你好世界', 4, false],
@@ -34,6 +35,31 @@ it('重新辨識成功時，清掉上一次的原因、AI 資訊與已編輯標�
     id: 'a', ...timing, asrText: '你好', llmText: '你好', charCount: 2, isEmpty: false, manualEditedAt: null,
     failReason: null, failReasonCode: null, aiSource: null, aiStatus: null, aiProvider: null, aiModel: null,
   })
+})
+
+it('Rust 測試用的樣本，和真正送出的形狀相同', () => {
+  for (const patch of Object.values(reprocessedPatches)) {
+    const sent = store({}, reprocessedHistoryPatch({ ...timing, asrText: patch.asrText, llmText: patch.llmText }))
+    expect(patch).toEqual({ ...sent, failReason: sent.failReason && '（原因）' })
+  }
+})
+
+it('歷史暫停修改時才重試，次數用完就把錯誤交出去', async () => {
+  vi.useFakeTimers()
+  try {
+    const write = vi.fn().mockRejectedValue('HISTORY_CLOSED')
+    const done = expect(retryWhileHistoryClosed(write, 2)).rejects.toBe('HISTORY_CLOSED')
+    await vi.advanceTimersByTimeAsync(499)
+    expect(write).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(60_000)
+    await done
+    expect(write).toHaveBeenCalledTimes(3)
+    write.mockReset().mockRejectedValue('HISTORY_TEXT_KEPT')
+    await expect(retryWhileHistoryClosed(write)).rejects.toBe('HISTORY_TEXT_KEPT')
+    expect(write).toHaveBeenCalledTimes(1)
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 it('重新辨識有出字但被規則清空時，換成新的原因', () => {

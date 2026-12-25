@@ -498,6 +498,7 @@
   "record.reprocessFailed": "重新辨識失敗：{reason}",
   "record.reprocessKept": "重新辨識沒有得到文字，已保留原本的內容。原因：{reason}",
   "record.reprocessTimedOut": "等太久沒有結果，已停止等待，原本的內容沒有更動。",
+  "record.reprocessNotSaved": "歷史記錄暫時無法寫入，這次的結果沒有存入，原本的內容沒有更動。請稍後再辨識一次。",
   "record.reprocessBusy": "先前逾時的辨識還沒結束，請稍後再試。如果一直沒有結束，請重新啟動 App。",
   "asrCorrection.entry": "糾正辨識",
   "asrCorrection.entrySubmitted": "已提交辨識糾正",

@@ -1,5 +1,5 @@
 import { t } from '@/i18n'
-import { historyReprocessTimeoutMs, historyTextStats } from '@/lib/historyText'
+import { historyReprocessTimeoutMs, historyTextStats, retryWhileHistoryClosed } from '@/lib/historyText'
 import { listen, syncHistoryEdits, type HeldHistoryEdit, type HistoryEditSync } from '@/services/bridge'
 import { updateHistoryRecord, type HistoryRecord } from '@/services/store'
 
@@ -46,6 +46,8 @@ interface HistoryDraft {
 }
 
 const drafts = new Map<string, HistoryDraft>()
+/** 打過字又復原或放棄時，原本的文字。原生端可能剛存好打過的字，要再存回來。 */
+const reverted = new Map<string, string>()
 const edits = new Map<string, HistoryEdit>()
 const queues = new Map<string, Promise<void>>()
 const reprocessing = new Map<string, object>()
@@ -64,6 +66,7 @@ let discardRequest: readonly string[] | null = null
 /** 結束 App 時已經提醒過的修改，再結束一次就會捨棄。 */
 let warned = new Map<string, number>()
 let exitBlocked = false
+let exitCancels = 0
 /** 正在匯入，不接受新的編輯。 */
 let frozen = false
 
@@ -121,9 +124,18 @@ function align(reply: HistoryEditSync): void {
     const draft = drafts.get(id)
     const stored = [draft, edit].find((item) => item?.editedAt === at)
     if (edit && edit.editedAt <= at) edits.delete(id)
-    if (draft && draft.editedAt >= at) draft.base = draft === stored ? draft.text : null // 之後改回原文也要存
+    const original = reverted.get(id)
+    const behind = !stored && !edits.has(id) // 原生端存的那份已經復原或放棄
+    if (draft && (draft.editedAt || behind)) {
+      draft.base = draft === stored ? draft.text : null // 之後改回原文也要存
+      draft.editedAt ||= editTime()
+    } else if (behind && original !== undefined) {
+      if (reprocessing.has(id)) keepFailedEdit(id, { text: original, editedAt: editTime() }) // 辨識中不能寫，先留著
+      else void saveHistoryEdit(id, original)
+    }
     if (stored) reportSaved(id, savedPatch(stored.text, at))
   }
+  exitCancels = reply.cancels
   warned = new Map(reply.warned)
   for (const [id, at] of warned) {
     const edit = edits.get(id)
@@ -160,6 +172,11 @@ function notify(): void {
 /** 提醒列上的每一筆都在結束 App 時提醒過。 */
 export function isHistoryExitBlocked(): boolean {
   return exitBlocked
+}
+
+/** 取消過幾次結束。每次都要再說一次原因，即使內容相同。 */
+export function getHistoryExitCancels(): number {
+  return exitCancels
 }
 
 export function subscribeHistoryEdits(listener: () => void): () => void {
@@ -216,9 +233,9 @@ export function changeHistoryDraft(id: string, text: string): void {
 export function commitHistoryDraft(id: string): void {
   const draft = drafts.get(id)
   if (!draft) return
+  if (draft.text === draft.base) return cancelHistoryDraft(id)
   drafts.delete(id)
-  if (draft.text === draft.base) notify()
-  else void saveHistoryEdit(id, draft.text, draft.editedAt)
+  void saveHistoryEdit(id, draft.text, draft.editedAt)
 }
 
 /** 使用者明確要求存檔：編輯框的「重試」與快捷鍵。 */
@@ -231,8 +248,10 @@ export function submitHistoryDraft(id: string): void {
 /** Esc：放棄編輯框裡的文字。正在寫入的不受影響。 */
 export function cancelHistoryDraft(id: string): void {
   if (reprocessing.has(id)) return
+  const draft = drafts.get(id)
+  if (draft?.editedAt && draft.base !== null) reverted.set(id, draft.base)
   drafts.delete(id)
-  if (getFailedHistoryEdit(id)) edits.delete(id)
+  if (getFailedHistoryEdit(id)) discardHistoryEdits([id])
   notify()
 }
 
@@ -254,6 +273,7 @@ function keepFailedEdit(id: string, edit: { text: string; editedAt: number }): v
 }
 
 function reportSaved(id: string, patch: SavedHistoryEdit): void {
+  reverted.delete(id)
   if (!deletedIds.has(id)) written.set(id, { ...written.get(id), hasText: !patch.isEmpty })
   for (const listener of savedListeners) listener(id, patch)
 }
@@ -344,12 +364,19 @@ export async function reprocessHistory(
       await enqueue(id, async () => {
         if (!active()) return
         clearTimeout(timer) // 寫入送出後收不回來，要等它的結果
-        if (wouldLoseText(record, patch)) {
-          notices.set(id, { kind: 'kept', reason: { failReason: patch.failReason, failReasonCode: patch.failReasonCode } })
-          return
-        }
-        await updateHistoryRecord(id, patch)
-        if (!active()) return
+        const stored = await retryWhileHistoryClosed(async () => {
+          if (!active()) return false
+          if (wouldLoseText(record, patch)) throw new Error('HISTORY_TEXT_KEPT')
+          await updateHistoryRecord(id, patch)
+          return active()
+        }, 60).catch((error: unknown) => {
+          if (String(error).includes('HISTORY_CLOSED')) throw new Error(t('record.reprocessNotSaved')) // 等了約 30 秒
+          if (!String(error).includes('HISTORY_TEXT_KEPT')) throw error
+          if (active()) notices.set(id, { kind: 'kept', reason: { failReason: patch.failReason, failReasonCode: patch.failReasonCode } })
+          return false
+        })
+        if (!stored) return
+        reverted.delete(id)
         written.set(id, { hasText: !patch.isEmpty, hasAsrText: Boolean(patch.asrText?.trim()) })
         // 結果沒有文字時留著修改，那可能是這一筆僅剩的內容
         if (!patch.isEmpty) edits.delete(id)
@@ -404,7 +431,7 @@ export function cancelHistoryDiscard(): void {
 
 /** 使用者確認捨棄：只丟掉確認框問的那幾筆，之後才失敗的不算在內。 */
 export function discardHistoryEdits(ids: readonly string[]): void {
-  for (const id of ids) if (getFailedHistoryEdit(id) && !reprocessing.has(id)) edits.delete(id)
+  for (const id of ids) if (getFailedHistoryEdit(id) && !reprocessing.has(id)) for (const state of [edits, reverted]) state.delete(id)
   notify()
 }
 
@@ -436,12 +463,12 @@ export function resumeHistoryEdits(): void {
 /** 記錄已刪除：丟掉還沒存的修改，之後編輯框卸載時也不再寫回。 */
 export function forgetDeletedHistoryEdit(id: string): void {
   deletedIds.add(id)
-  for (const state of [drafts, edits, reprocessing, notices, written]) state.delete(id)
+  for (const state of [drafts, reverted, edits, reprocessing, notices, written]) state.delete(id)
   notify()
 }
 
 /** 歷史已全部清除：修改的文字也不留，進行中的重新辨識不再寫入。 */
 export function forgetAllHistoryEdits(): void {
-  for (const state of [drafts, edits, reprocessing, notices, written]) state.clear()
+  for (const state of [drafts, reverted, edits, reprocessing, notices, written]) state.clear()
   notify()
 }

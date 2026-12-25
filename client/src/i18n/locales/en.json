@@ -498,6 +498,7 @@
   "record.reprocessFailed": "Couldn't transcribe again: {reason}",
   "record.reprocessKept": "Transcribing again produced no text, so the existing content was kept. Reason: {reason}",
   "record.reprocessTimedOut": "It took too long, so the app stopped waiting. The existing content is unchanged.",
+  "record.reprocessNotSaved": "History can't be updated right now, so this result wasn't saved. The existing content is unchanged. Try again later.",
   "record.reprocessBusy": "An earlier transcription that timed out is still running. Try again later, or restart the app if it never finishes.",
   "asrCorrection.entry": "Fix transcription",
   "asrCorrection.entrySubmitted": "Correction submitted",

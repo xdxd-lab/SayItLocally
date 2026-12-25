@@ -8,14 +8,16 @@ use crate::storage::{Storage, HISTORY_CLOSED_ERROR};
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
 
 /// 結束時在主執行緒最多等這麼久。
 const WRITE_LIMIT: Duration = Duration::from_millis(2500);
+/// 取消後這段時間內再來的結束也只取消。檢查時又按的 ⌘Q 會排隊，那時使用者還沒看到提醒。
+const QUIET: Duration = Duration::from_secs(2);
 /// 超過上限的只留編號與時間：寫不了，但仍會提醒。
 const MAX_EDITS: usize = 200;
 const MAX_BYTES: usize = 8 * 1024 * 1024;
@@ -45,12 +47,13 @@ impl HeldEdit {
 pub struct Synced {
     /// 頁面重新載入後第一次同步：這次交來的沒有採用，先接手原本留著的。
     held: Option<Vec<HeldEdit>>,
-    /// 交來的各筆目前存到哪個時間。
+    /// 交來的各筆目前存到哪個時間，以及結束時自己存好、還沒回報過的。
     saved: Vec<Version>,
     /// 其中提醒過的，以及提醒的是哪一份。同一份再結束一次就會捨棄。
     warned: Vec<Version>,
     /// 用過的最晚編輯時間。
     latest: i64,
+    cancels: u32,
 }
 
 #[derive(Default)]
@@ -60,6 +63,10 @@ struct Held {
     edits: Vec<HeldEdit>,
     warned: Vec<Version>,
     saved: HashMap<String, i64>,
+    /// 結束時自己存好、還沒回報的。前端可能已經復原，不再交來。
+    unreported: HashSet<String>,
+    cancels: u32,
+    cancelled_at: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -84,10 +91,13 @@ impl ExitGuard {
         let latest = times.chain(held.saved.values().copied()).max().unwrap_or(0);
         if held.page != page {
             held.page = page;
+            held.unreported.clear(); // 新的頁面會重讀資料庫
             let kept = held.edits.iter().filter(|edit| edit.patch.is_some()).cloned().collect();
             return Ok(Synced { held: Some(kept), latest, ..Default::default() });
         }
-        let saved: HashMap<_, _> = edits.iter().filter_map(|edit| held.saved.get_key_value(&edit.id)).map(|(id, at)| (id.clone(), *at)).collect();
+        let own = std::mem::take(&mut held.unreported);
+        let ids = edits.iter().map(|edit| &edit.id).chain(&own);
+        let saved: HashMap<_, _> = ids.filter_map(|id| held.saved.get_key_value(id)).map(|(id, at)| (id.clone(), *at)).collect();
         edits.retain(|edit| saved.get(&edit.id).map_or(true, |at| edit.edited_at > *at));
         let mut bytes = 0;
         for (index, edit) in edits.iter_mut().enumerate() {
@@ -98,7 +108,7 @@ impl ExitGuard {
         }
         held.warned.retain(|(id, _)| edits.iter().any(|edit| edit.id == *id));
         held.edits = edits;
-        Ok(Synced { held: None, saved: saved.into_iter().collect(), warned: held.warned.clone(), latest })
+        Ok(Synced { held: None, saved: saved.into_iter().collect(), warned: held.warned.clone(), latest, cancels: held.cancels })
     }
 
     /// 這一筆已經存到 `at`：同時或更早的文字都不再需要。
@@ -142,6 +152,22 @@ impl ExitGuard {
         self.held().edits.clear();
     }
 
+    /// 使用者要求結束。剛取消而提醒過的還在時只取消，不寫入也不捨棄；從取消時起算，一直按著不會延長。
+    fn ask(&self, quiet: Duration, write: impl FnOnce(Vec<HeldEdit>)) -> bool {
+        let mut held = self.held();
+        let reminded = held.edits.iter().any(|edit| held.warned.iter().any(|(id, _)| *id == edit.id));
+        if !reminded || held.cancelled_at.map_or(true, |at| at.elapsed() >= quiet) {
+            drop(held);
+            if self.check(write) {
+                return true;
+            }
+            held = self.held();
+            held.cancelled_at = Some(Instant::now());
+        }
+        held.cancels += 1;
+        false
+    }
+
     /// 試著存入全部，回傳可不可以結束。沒存入的都提醒過才放行。
     fn check(&self, write: impl FnOnce(Vec<HeldEdit>)) -> bool {
         let edits = self.held().edits.clone();
@@ -182,6 +208,7 @@ fn write_within(
         for edit in edits {
             if edit.patch.as_ref().is_some_and(|patch| live() && save(&edit.id, patch, &live)) {
                 owner.saved(&edit.id, edit.edited_at);
+                owner.held().unreported.insert(edit.id);
                 any = true;
             }
         }
@@ -217,7 +244,7 @@ fn or_leave(check: impl FnOnce() -> bool) -> bool {
 /// 現在可不可以結束。不可以時打開主視窗，由頁面上方的提醒說明。在主執行緒呼叫，不直接碰資料庫。
 pub fn may_exit(app: &AppHandle) -> bool {
     or_leave(|| {
-        let may = GUARD.check(writer(app));
+        let may = GUARD.ask(QUIET, writer(app));
         if !may {
             super::tray::show_main(app);
             let _ = app.emit_to("main", "history-exit-checked", ());
@@ -245,9 +272,9 @@ pub fn sync_history_edits(window: WebviewWindow, page: String, edits: Vec<HeldEd
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::storage::HISTORY_TEXT_KEPT_ERROR;
     use serde_json::json;
     use std::sync::mpsc::{channel, Receiver, Sender};
-    use std::time::Instant;
 
     const SOON: Duration = Duration::from_millis(100);
     const PAGE: &str = "page";
@@ -258,6 +285,13 @@ mod tests {
 
     fn edit(id: &str, text: &str, at: i64) -> HeldEdit {
         serde_json::from_value(json!({ "id": id, "editedAt": at, "patch": patch(text, at) })).unwrap()
+    }
+
+    /// 重新辨識真正送出的內容，由前端測試確認和 `reprocessedHistoryPatch` 相同。
+    fn recognized(kind: &str) -> Value {
+        let all: Value = serde_json::from_str(include_str!("../../../src/lib/__tests__/reprocessedPatches.json")).unwrap();
+        assert!(all[kind].as_object().unwrap().contains_key("manualEditedAt"));
+        all[kind].clone()
     }
 
     /// 頁面已經接手過，之後的同步才會採用。
@@ -449,9 +483,9 @@ mod tests {
         let guard = guard();
         sync(&guard, vec![edit("a", "修改", 5)]);
         guard.written("a", &json!({ "audioFilePath": "x" }));
-        guard.written("a", &json!({ "llmText": "", "isEmpty": true }));
+        guard.written("a", &recognized("empty"));
         assert_eq!(guard.held().edits.len(), 1, "the page keeps its edit too");
-        guard.written("a", &json!({ "llmText": "辨識結果", "isEmpty": false }));
+        guard.written("a", &recognized("text"));
         assert!(guard.held().edits.is_empty());
         assert_eq!(sync(&guard, vec![edit("a", "修改", 5)]).saved, [version("a", 5)]);
         assert!(guard.check(never));
@@ -460,15 +494,103 @@ mod tests {
     #[test]
     fn an_empty_reprocessed_result_never_wipes_an_edit_saved_at_exit() {
         let (guard, db) = (guard(), storage(&["a", "b"]));
-        let empty = json!({ "llmText": "", "asrText": "", "charCount": 0, "isEmpty": true });
+        let empty = recognized("empty");
         sync(&guard, vec![edit("a", "修改", 5)]);
         assert!(guard.check(saves(&guard, &db, WRITE_LIMIT)));
-        assert!(db.history_update("a", &empty).unwrap_err().to_string().contains(HISTORY_CLOSED_ERROR));
+        // 代碼要和「暫停修改」分開，否則前端會一直重試
+        assert!(db.history_update("a", &empty).unwrap_err().to_string().contains(HISTORY_TEXT_KEPT_ERROR));
         assert_eq!(text(&db, "a").unwrap(), "修改");
         // 沒改過的、清成空白的，以及使用者自己清空，都照常寫入
         db.history_update("b", &empty).unwrap();
         db.history_update("a", &patch("", 6)).unwrap();
         db.history_update("a", &empty).unwrap();
+        // 有文字的結果取代修改；之後不再是手動修改的，空的結果照原本的規則由前端判斷
+        db.history_update("a", &patch("再改", 7)).unwrap();
+        db.history_update("a", &recognized("text")).unwrap();
+        assert_eq!(text(&db, "a").unwrap(), "辨識結果");
+        db.history_update("a", &empty).unwrap();
+    }
+
+    #[test]
+    fn an_exit_queued_while_the_first_one_was_checking_only_cancels() {
+        let guard = guard();
+        assert!(guard.ask(QUIET, never), "nothing unsaved leaves at once");
+        sync(&guard, vec![edit("a", "新", 5)]);
+        // 時間從檢查結束時起算，檢查本身花的時間不算在內
+        assert!(!guard.ask(SOON, |_| std::thread::sleep(SOON * 2)));
+        assert!(!guard.ask(SOON, never), "neither written nor discarded");
+        assert_eq!(guard.held().edits.len(), 1);
+        // 一直按著也不會延長
+        let started = Instant::now();
+        while !guard.ask(SOON, fails) {
+            assert!(started.elapsed() < SOON * 10, "holding the key must not keep the app open");
+            std::thread::sleep(SOON / 10);
+        }
+        assert!(guard.ask(QUIET, never));
+    }
+
+    #[test]
+    fn the_page_learns_about_every_cancelled_exit() {
+        let guard = guard();
+        sync(&guard, vec![edit("a", "新", 5)]);
+        assert!(!guard.ask(QUIET, fails));
+        assert_eq!(sync(&guard, vec![edit("a", "新", 5)]).cancels, 1);
+        assert!(!guard.ask(QUIET, never));
+        let reply = sync(&guard, vec![edit("a", "新", 5)]);
+        assert_eq!((reply.cancels, reply.warned), (2, vec![version("a", 5)]));
+    }
+
+    #[test]
+    fn right_after_a_cancelled_exit_only_a_visible_reminder_holds_the_app() {
+        // 提醒後立刻存好或捨棄：沒有未存的，直接結束
+        let guard = guard();
+        sync(&guard, vec![edit("a", "新", 5)]);
+        assert!(!guard.ask(QUIET, fails));
+        guard.written("a", &patch("新", 5));
+        assert!(guard.ask(QUIET, never));
+        // 提醒過的刪掉了，剩下的是還沒提醒過的：照常寫入，寫不進去要提醒
+        sync(&guard, vec![edit("b", "新", 6)]);
+        assert!(!guard.ask(QUIET, fails));
+        sync(&guard, vec![edit("b", "新", 6), edit("c", "新", 7)]);
+        guard.forget("b");
+        let tried = std::cell::Cell::new(false);
+        assert!(!guard.ask(QUIET, |_| tried.set(true)));
+        assert!(tried.get());
+        assert_eq!(sync(&guard, vec![edit("c", "新", 7)]).warned, [version("c", 7)]);
+        // 同一筆又改了幾個字：畫面上仍有提醒，先只取消；之後再提醒新的那一份
+        sync(&guard, vec![edit("c", "再改", 8)]);
+        assert!(!guard.ask(QUIET, never));
+        assert!(!guard.ask(Duration::ZERO, fails));
+        assert!(guard.ask(Duration::ZERO, fails));
+    }
+
+    #[test]
+    fn the_last_chance_still_writes_right_after_a_cancelled_exit() {
+        let (guard, db) = (guard(), storage(&["a"]));
+        sync(&guard, vec![edit("a", "新", 5)]);
+        assert!(!guard.ask(QUIET, fails));
+        assert!(guard.check(saves(&guard, &db, WRITE_LIMIT)));
+        assert_eq!(text(&db, "a").unwrap(), "新");
+    }
+
+    #[test]
+    fn a_text_saved_at_exit_is_reported_even_after_the_page_reverted_it() {
+        let (guard, db) = (guard(), storage(&["a"]));
+        let blocked = || HeldEdit { patch: None, ..edit("b", "存不進去", 6) };
+        sync(&guard, vec![edit("a", "新", 5), blocked()]);
+        assert!(!guard.ask(QUIET, saves(&guard, &db, WRITE_LIMIT)));
+        // 前端已經復原成原文，不再交來
+        assert_eq!(sync(&guard, vec![blocked()]).saved, [version("a", 5)]);
+        assert_eq!(sync(&guard, vec![blocked()]).saved, [], "reported once");
+        // 復原的文字比較新，存得進去
+        assert!(!guard.refuses("a", &patch("原文", 7)));
+        // 前端自己存好的不必回報；重新載入的頁面會重讀資料庫
+        guard.written("a", &patch("原文", 7));
+        assert_eq!(sync(&guard, vec![]).saved, []);
+        sync(&guard, vec![edit("a", "新", 8), blocked()]);
+        guard.ask(Duration::ZERO, saves(&guard, &db, WRITE_LIMIT));
+        guard.sync("reloaded".into(), vec![], || false).unwrap();
+        assert_eq!(guard.sync("reloaded".into(), vec![], || false).unwrap().saved, []);
     }
 
     #[test]
@@ -649,6 +771,8 @@ mod tests {
 
         let guard = include_str!("exit_guard.rs").split("#[cfg(test)]").next().unwrap();
         let may_exit = body(guard, "pub fn may_exit(");
+        assert!(may_exit.contains("GUARD.ask(QUIET, writer(app))"));
+        assert!(body(guard, "pub fn write_before_exit(").contains("GUARD.check(writer(app))"), "the last chance has no second try");
         assert!(may_exit.contains("show_main(app)") && may_exit.contains("history-exit-checked"));
         assert!(!may_exit.contains("history-updated"), "reading the list would wait for a stuck database");
         let writer = body(guard, "fn writer(");

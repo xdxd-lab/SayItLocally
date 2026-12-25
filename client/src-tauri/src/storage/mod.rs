@@ -68,6 +68,7 @@ pub struct Storage {
 
 /// [自訂] SC-102：歷史已停止修改。不能和「記錄不存在」混用，那個代碼會讓前端刪掉晚到的錄音。
 pub(crate) const HISTORY_CLOSED_ERROR: &str = "HISTORY_CLOSED";
+pub(crate) const HISTORY_TEXT_KEPT_ERROR: &str = "HISTORY_TEXT_KEPT"; // [自訂] SC-102
 
 /// [自訂] SC-55：記憶體庫不接受還原與匯入，前端依此碼顯示說明。
 pub(crate) const VOLATILE_STORAGE_ERROR: &str = "BACKUP_VOLATILE_STORAGE";
@@ -509,10 +510,11 @@ impl Storage {
         let mut prev: serde_json::Map<String, Value> = serde_json::from_str(&raw_json).unwrap_or_default();
         let prev_chars = prev.get("charCount").and_then(|v| v.as_i64()).unwrap_or(0);
         let prev_dur = prev.get("durationSec").and_then(|v| v.as_f64()).unwrap_or(0.0);
-        // [自訂] SC-102：沒有文字的辨識結果送出後，結束 App 的寫入可能剛存好修改，不能洗掉它。
-        let edited = prev.contains_key("manualEditedAt") && prev.get("isEmpty") == Some(&Value::Bool(false));
-        if edited && patch["isEmpty"] == true && patch.get("manualEditedAt").is_none() {
-            return Err(rusqlite::Error::InvalidParameterName(HISTORY_CLOSED_ERROR.into()));
+        // [自訂] SC-102：沒有文字的辨識結果不能洗掉剛存好的修改。它一律帶 `manualEditedAt: null`，要看有沒有時間。
+        let edited = |record: Option<&Value>| record.and_then(Value::as_i64).is_some();
+        let has_edit = edited(prev.get("manualEditedAt")) && prev.get("isEmpty") == Some(&Value::Bool(false));
+        if has_edit && patch["isEmpty"] == true && !edited(patch.get("manualEditedAt")) {
+            return Err(rusqlite::Error::InvalidParameterName(HISTORY_TEXT_KEPT_ERROR.into()));
         }
 
         if let Some(patch_obj) = patch.as_object() {

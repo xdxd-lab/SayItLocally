@@ -355,6 +355,7 @@ export interface HistoryEditSync {
   saved: HistoryEditVersion[]
   warned: HistoryEditVersion[]
   latest: number
+  cancels: number
 }
 
 export function syncHistoryEdits(page: string, edits: HeldHistoryEdit[]) {

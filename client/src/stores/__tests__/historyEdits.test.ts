@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { historyReprocessTimeoutMs } from '@/lib/historyText'
+import { historyReprocessTimeoutMs, reprocessedHistoryPatch } from '@/lib/historyText'
 import type { HistoryRecord } from '@/services/store'
 import zhTW from '@/i18n/locales/zh-TW.json'
 
@@ -25,6 +25,10 @@ beforeEach(async () => {
 const record = (id: string, patch: Partial<HistoryRecord> = {}): HistoryRecord => ({
   id, timestamp: 1, asrText: '原文', llmText: '原文', asrMs: 0, llmMs: 0, durationSec: 1, charCount: 2, isEmpty: false, ...patch,
 })
+
+/** 和 History.tsx 寫回的相同。 */
+const recognized = (asrText: string, llmText = asrText) =>
+  reprocessedHistoryPatch({ asrText, llmText, asrMs: 1, llmMs: 0, workMode: 'local' })
 
 /** 由測試決定何時完成的寫入。 */
 function heldWrite() {
@@ -277,7 +281,7 @@ describe('捨棄的確認', () => {
 })
 
 describe('重新辨識', () => {
-  const result = { asrText: '新辨識', llmText: '新辨識' }
+  const result = recognized('新辨識')
 
   /** 由測試決定何時辨識完。 */
   function heldRecognition() {
@@ -380,15 +384,15 @@ describe('重新辨識', () => {
     expect(edits.getHistoryDraft('a')).toBeUndefined()
   })
 
-  const cleared = { asrText: '嗯', llmText: '', isEmpty: true, failReasonCode: 'empty_after_processing' as const }
-  const silent = { asrText: '', llmText: '', isEmpty: true, failReasonCode: 'no_transcript' as const }
+  const cleared = recognized('嗯', '')
+  const silent = recognized('')
 
   it.each([cleared, silent])('結果沒有文字（$failReasonCode）：不覆寫原有的文字，說明原因，沒存的修改也留著', async (empty) => {
     await failedEdit('a', '舊修改')
     await edits.reprocessHistory(record('a'), async () => empty)
     expect(update).not.toHaveBeenCalled()
     expect(onSaved).not.toHaveBeenCalled()
-    expect(edits.getHistoryReprocessNotice('a')).toEqual({ kind: 'kept', reason: { failReasonCode: empty.failReasonCode } })
+    expect(edits.getHistoryReprocessNotice('a')).toEqual({ kind: 'kept', reason: { failReason: empty.failReason, failReasonCode: empty.failReasonCode } })
     expect(edits.getUnsavedHistoryEdits().map((edit) => edit.text)).toEqual(['舊修改'])
 
     await edits.reprocessHistory(record('a'), async () => result)
@@ -542,7 +546,7 @@ describe('列表的編輯框', () => {
   })
 
   it('重新辨識沒有寫入結果時說明原因', async () => {
-    const empty = { asrText: '嗯', llmText: '', isEmpty: true, failReasonCode: 'empty_after_processing' as const }
+    const empty = recognized('嗯', '')
     await edits.reprocessHistory(record('a'), async () => empty)
     expect(await render()).toContain(
       zhTW['record.reprocessKept'].replace('{reason}', zhTW['recorder.emptyAfterProcessing']),

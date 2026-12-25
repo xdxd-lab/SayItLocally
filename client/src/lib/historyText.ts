@@ -59,3 +59,15 @@ export function historyReprocessTimeoutMs(
   const seconds = Math.max(record.durationSec || 0, record.audioDurationSec || 0) || MAX_RECORDING_SEC
   return 180_000 + Math.ceil(seconds * 2000)
 }
+
+/** [自訂] SC-102：歷史暫停修改時（正在還原備份，或結束 App 的寫入還沒結束）每 0.5 秒重試。代碼與 Rust storage/mod.rs 一致。 */
+export async function retryWhileHistoryClosed<T>(write: () => Promise<T>, retries = Infinity): Promise<T> {
+  for (; ; retries--) {
+    try {
+      return await write()
+    } catch (error) {
+      if (!String(error).includes('HISTORY_CLOSED') || retries <= 0) throw error
+      await new Promise((resolve) => setTimeout(resolve, 500))
+    }
+  }
+}

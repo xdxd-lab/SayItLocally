@@ -2,8 +2,9 @@
 import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import zhTW from '@/i18n/locales/zh-TW.json'
+import { reprocessedHistoryPatch } from '@/lib/historyText'
 import type { HeldHistoryEdit, HistoryEditSync } from '@/services/bridge'
 
 const update = vi.hoisted(() => vi.fn())
@@ -18,7 +19,7 @@ let edits: typeof import('../historyEdits')
 let backup: typeof import('@/services/backup')
 const onSaved = vi.fn<(id: string, patch: unknown) => void>()
 
-const NOTHING: HistoryEditSync = { held: null, saved: [], warned: [], latest: 0 }
+const NOTHING: HistoryEditSync = { held: null, saved: [], warned: [], latest: 0, cancels: 0 }
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
 
 /** 載入一次頁面。 */
@@ -68,6 +69,11 @@ const reminder = async () => {
   const { default: UnsavedHistoryEdits } = await import('@/components/UnsavedHistoryEdits')
   return renderToStaticMarkup(createElement(UnsavedHistoryEdits))
 }
+/** 和 History.tsx 寫回的相同。 */
+const recognized = (text: string) => reprocessedHistoryPatch({ asrText: text, llmText: text, asrMs: 1, llmMs: 0, workMode: 'local' })
+const blank = { id: 'a', timestamp: 1, asrText: '', llmText: '', asrMs: 0, llmMs: 0, durationSec: 1, charCount: 0, isEmpty: true }
+/** 沒有提醒時只剩給報讀軟體的空區塊。 */
+const SILENT = '<div><div role="alert" class="sr-only"></div></div>'
 const message = (key: 'history.unsavedEdits' | 'history.unsavedExitBlocked', count: number) =>
   zhTW[key].replace('{count}', String(count))
 
@@ -143,7 +149,7 @@ describe('結束被取消', () => {
   it('編輯框的文字列在提醒裡並說明再結束就捨棄，失焦不會自動重寫', async () => {
     type('a', '新')
     await flush()
-    expect(await reminder()).toBe('')
+    expect(await reminder()).toBe(SILENT)
     await exitChecked({ warned: [['a', editedAt('a')]] })
     expect(await reminder()).toContain(message('history.unsavedExitBlocked', 1))
     edits.commitHistoryDraft('a')
@@ -152,7 +158,7 @@ describe('結束被取消', () => {
     expect(edits.getHistoryDraft('a')).toBe('新')
     await edits.retryHistoryEdits()
     expect(update).toHaveBeenCalledTimes(1)
-    expect(await reminder()).toBe('')
+    expect(await reminder()).toBe(SILENT)
     expect(edits.isHistoryExitBlocked()).toBe(false)
   })
 
@@ -276,12 +282,197 @@ describe('結束時已經存好', () => {
   })
 
   it('空的重新辨識結果不洗掉剛存好的文字', async () => {
-    const empty = { id: 'a', timestamp: 1, asrText: '', llmText: '', asrMs: 0, llmMs: 0, durationSec: 1, charCount: 0, isEmpty: true }
     type('a', '新')
     await flush()
     await exitChecked({ saved: [['a', editedAt('a')]] })
-    await edits.reprocessHistory(empty, async () => ({ asrText: '', llmText: '', isEmpty: true }))
+    await edits.reprocessHistory(blank, async () => recognized(''))
     expect(update).not.toHaveBeenCalled()
+  })
+})
+
+describe('原生端剛存好，使用者已經復原', () => {
+  /** 打過字並同步後復原，這時才得知打過的字已經被原生端存好。 */
+  async function restored(how: () => void, meanwhile = () => {}) {
+    type('a', '新')
+    await flush()
+    const saved: [string, number][] = [['a', editedAt('a')]]
+    how()
+    await flush()
+    expect(native()).toEqual([])
+    expect(update).not.toHaveBeenCalled()
+    meanwhile()
+    await exitChecked({ saved })
+  }
+  const undo = () => edits.changeHistoryDraft('a', '原文')
+  const original = () => expect.objectContaining({ llmText: '原文', manualEditedAt: expect.any(Number) })
+
+  it('編輯框還開著：原文交給原生端，失焦時存回', async () => {
+    await restored(undo)
+    expect(native()).toEqual([['a', '原文']])
+    edits.commitHistoryDraft('a')
+    await flush()
+    expect(update).toHaveBeenCalledExactlyOnceWith('a', original())
+  })
+
+  it.each([
+    ['復原後失焦', () => { undo(); edits.commitHistoryDraft('a') }],
+    ['按 Esc 放棄', () => edits.cancelHistoryDraft('a')],
+  ])('%s，編輯框已經關了：直接存回原文，只存一次', async (_name, how) => {
+    await restored(how)
+    expect(update).toHaveBeenCalledExactlyOnceWith('a', original())
+    expect(onSaved).toHaveBeenCalledExactlyOnceWith('a', original())
+    await exitChecked({ saved: [['a', 1]] })
+    expect(update).toHaveBeenCalledTimes(1)
+  })
+
+  it('存回原文失敗時留在提醒列', async () => {
+    update.mockRejectedValueOnce(new Error('disk full'))
+    await restored(() => edits.cancelHistoryDraft('a'))
+    expect(edits.getUnsavedHistoryEdits()).toEqual([{ text: '原文', status: 'failed', locked: false }])
+  })
+
+  it('又打開而沒改字：以編輯框裡看到的為準', async () => {
+    await restored(() => edits.cancelHistoryDraft('a'), () => edits.openHistoryDraft('a', '原文'))
+    expect(native()).toEqual([['a', '原文']])
+    edits.commitHistoryDraft('a')
+    await flush()
+    expect(update).toHaveBeenCalledExactlyOnceWith('a', original())
+  })
+
+  it('正在重新辨識：先留著，有文字的結果取代它', async () => {
+    let finish!: (patch: ReturnType<typeof recognized>) => void
+    let done!: Promise<void>
+    await restored(() => edits.cancelHistoryDraft('a'), () => {
+      done = edits.reprocessHistory({ ...blank, llmText: '原文', isEmpty: false }, () => new Promise((resolve) => { finish = resolve }))
+    })
+    expect(edits.getUnsavedHistoryEdits()).toEqual([{ text: '原文', status: 'failed', locked: true }])
+    finish(recognized('辨識結果'))
+    await done
+    expect(update.mock.calls.map(([, patch]) => patch.llmText)).toEqual(['辨識結果'])
+    expect(edits.getUnsavedHistoryEdits()).toEqual([])
+  })
+
+  it.each([
+    ['刪除記錄', () => edits.forgetDeletedHistoryEdit('a')],
+    ['清除歷史', () => edits.forgetAllHistoryEdits()],
+  ])('%s之後不再寫回', async (_name, forget) => {
+    await restored(() => edits.cancelHistoryDraft('a'), forget)
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('又打開看到打過的字而沒改就關掉，仍存回原文', async () => {
+    await restored(() => edits.cancelHistoryDraft('a'), () => {
+      edits.openHistoryDraft('a', '新') // 列表比通知早更新
+      edits.commitHistoryDraft('a')
+    })
+    expect(update).toHaveBeenCalledExactlyOnceWith('a', original())
+  })
+
+  it('之後已經有重新辨識的結果，就不再寫回', async () => {
+    type('a', '新')
+    edits.cancelHistoryDraft('a')
+    await edits.reprocessHistory(blank, async () => recognized('辨識結果'))
+    await exitChecked({ saved: [['a', 1]] })
+    expect(update.mock.calls.map(([, patch]) => patch.llmText)).toEqual(['辨識結果'])
+  })
+
+  it('從正在寫入的文字接著打開而沒改，存好後不必再存', async () => {
+    heldCall(update)
+    void edits.saveHistoryEdit('a', '甲')
+    edits.openHistoryDraft('a', '原文')
+    await flush()
+    await exitChecked({ saved: [['a', editedAt('a')]] })
+    expect(native()).toEqual([])
+    edits.commitHistoryDraft('a')
+    await flush()
+    expect(update).toHaveBeenCalledTimes(1)
+  })
+
+  it('捨棄過的修改不會被寫回', async () => {
+    const write = heldCall(update)
+    void edits.saveHistoryEdit('a', '甲')
+    await flush()
+    edits.openHistoryDraft('a', '')
+    edits.changeHistoryDraft('a', '乙')
+    edits.cancelHistoryDraft('a') // 回到還在寫入的甲
+    write.fail()
+    await flush()
+    edits.cancelHistoryDraft('a') // 甲也放棄
+    await exitChecked({ saved: [['a', 1]] })
+    expect(update).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('重新辨識遇到歷史暫停修改', () => {
+  const notice = () => edits.getHistoryReprocessNotice('a')
+  const start = () => {
+    const done = edits.reprocessHistory(blank, async () => recognized('辨識結果'))
+    done.catch(() => {})
+    return done
+  }
+  beforeEach(() => { vi.useFakeTimers() })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('等重新開放後寫入', async () => {
+    update.mockRejectedValueOnce('HISTORY_CLOSED').mockRejectedValueOnce('HISTORY_CLOSED')
+    const done = start()
+    await vi.advanceTimersByTimeAsync(600)
+    expect(update).toHaveBeenCalledTimes(2)
+    expect(edits.isHistoryReprocessing('a')).toBe(true)
+    await vi.advanceTimersByTimeAsync(500)
+    await done
+    expect(onSaved).toHaveBeenCalledExactlyOnceWith('a', recognized('辨識結果'))
+    expect(notice()).toBeUndefined()
+  })
+
+  it('約 30 秒後放棄：解除鎖定，說明看得懂而不是代碼', async () => {
+    update.mockRejectedValue('HISTORY_CLOSED')
+    const failed = expect(start()).rejects.toThrow(zhTW['record.reprocessNotSaved'])
+    await vi.advanceTimersByTimeAsync(29_000)
+    expect(edits.isHistoryReprocessing('a')).toBe(true)
+    await vi.advanceTimersByTimeAsync(2_000)
+    await failed
+    expect(edits.isHistoryReprocessing('a')).toBe(false)
+    const calls = update.mock.calls.length
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(update).toHaveBeenCalledTimes(calls)
+  })
+
+  it.each([
+    ['刪除', () => edits.forgetDeletedHistoryEdit('a')],
+    ['清除歷史', () => edits.forgetAllHistoryEdits()],
+  ])('等待期間%s：不再寫入', async (_name, forget) => {
+    update.mockRejectedValueOnce('HISTORY_CLOSED')
+    const done = start()
+    await vi.advanceTimersByTimeAsync(100)
+    forget()
+    await vi.advanceTimersByTimeAsync(60_000)
+    await done
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(notice()).toBeUndefined()
+  })
+
+  it('等待期間原生端存好了文字：空的結果不再送出', async () => {
+    update.mockRejectedValue('HISTORY_CLOSED')
+    void edits.saveHistoryEdit('a', '修改')
+    await vi.advanceTimersByTimeAsync(1)
+    const at = editedAt('a')
+    const done = edits.reprocessHistory(blank, async () => recognized(''))
+    await vi.advanceTimersByTimeAsync(100)
+    const calls = update.mock.calls.length
+    await exitChecked({ saved: [['a', at]] })
+    await vi.advanceTimersByTimeAsync(1000)
+    await done
+    expect(update).toHaveBeenCalledTimes(calls)
+    expect(notice()?.kind).toBe('kept')
+  })
+
+  it('原生端說會洗掉文字時不重試，說明保留了原本的內容', async () => {
+    update.mockRejectedValue('HISTORY_TEXT_KEPT')
+    await edits.reprocessHistory(blank, async () => recognized(''))
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(notice()).toEqual({ kind: 'kept', reason: { failReason: zhTW['recorder.noTranscript'], failReasonCode: 'no_transcript' } })
+    expect(onSaved).not.toHaveBeenCalled()
   })
 })
 
@@ -366,10 +557,35 @@ describe('頁面重新載入', () => {
   })
 })
 
+it('每次取消結束，報讀軟體都會再唸一次，即使內容相同', async () => {
+  const spoken = (html: string) => html.match(/<div role="alert" class="sr-only">(.*?)<\/div>/)![1]
+  type('a', '新')
+  await flush()
+  const warned: [string, number][] = [['a', editedAt('a')]]
+  await exitChecked({ warned, cancels: 1 })
+  // 和沒有提醒時在同一個位置，才是同一個區塊換了文字，而不是整塊重新掛載
+  expect(await reminder()).toMatch(/^<div[^>]*><div role="alert" class="sr-only"><p>/)
+  expect(spoken(await reminder())).toBe(`<p>${message('history.unsavedExitBlocked', 1)}</p>`)
+  expect(edits.getHistoryExitCancels()).toBe(1)
+  await exitChecked({ warned, cancels: 2 })
+  expect(edits.getHistoryExitCancels()).toBe(2)
+  sync.mockResolvedValue({ ...NOTHING, cancels: 2 })
+  await exitChecked({ saved: warned, cancels: 2 })
+  expect(await reminder()).toBe(SILENT)
+  // key 不會出現在畫面輸出裡，只確認有照次數換掉那段文字
+  expect(readFileSync('src/components/UnsavedHistoryEdits.tsx', 'utf8')).toContain('<p key={exitCancels}>{message}</p>')
+})
+
+it('提醒列在捲動區外面，捲到哪裡都看得到', () => {
+  const app: string = readFileSync('src/App.tsx', 'utf8')
+  expect(app.indexOf('<UnsavedHistoryEdits />')).toBeGreaterThan(0)
+  expect(app.indexOf('<UnsavedHistoryEdits />')).toBeLessThan(app.indexOf('<main className="custom-scrollbar flex-1 overflow-y-auto'))
+})
+
 it('提醒列掛載時就接上原生端', () => {
   const source: string = readFileSync('src/components/UnsavedHistoryEdits.tsx', 'utf8')
   expect(source.indexOf('useEffect(connectHistoryExitGuard, [])')).toBeGreaterThan(0)
-  expect(source.indexOf('useEffect(connectHistoryExitGuard, [])')).toBeLessThan(source.indexOf('return null'))
+  expect(source.indexOf('useEffect(connectHistoryExitGuard, [])')).toBeLessThan(source.indexOf('return <div>'))
 })
 
 describe('編輯時間分得出新舊', () => {
